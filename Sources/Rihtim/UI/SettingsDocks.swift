@@ -162,6 +162,12 @@ struct DockDetailView: View {
                     Button(L("Ekle…", "Add…")) {
                         UIActions.chooseAndAdd(to: dockID, attachedTo: SettingsWindowController.shared.settingsWindow)
                     }
+                    Button {
+                        m.libraryDockID = dockID
+                        SettingsWindowController.shared.show(tab: .widgets)
+                    } label: {
+                        Label(L("Eklenti ekle…", "Add Widget…"), systemImage: "puzzlepiece.extension")
+                    }
                     Spacer()
                     Button(L("Raf ekle", "Add Shelf")) { UIActions.addShelf(to: dockID) }
                         .disabled(dock.items.contains { $0.kind == .shelf })
@@ -205,6 +211,23 @@ struct DockItemRow: View {
     @State private var editing = false
     @State private var draft = ""
     @FocusState private var focused: Bool
+    @State private var optionsOpen = false
+    @State private var groupOpen = false
+
+    private var libraryEntry: LibraryEntry? {
+        switch item.kind {
+        case .widget: return item.widget.map { .widget($0.type) }
+        case .group: return .group
+        case .runningApps: return .runningApps
+        default: return nil
+        }
+    }
+
+    /// Widgets with something to set (link address, city, timer length, clock format).
+    private var hasOptions: Bool {
+        guard let t = item.widget?.type else { return false }
+        return [.link, .weather, .timer, .clock].contains(t)
+    }
 
     private var defaultName: String {
         var copy = item
@@ -216,6 +239,11 @@ struct DockItemRow: View {
         switch item.kind {
         case .shelf: return L("Raf — dosyaları geçici olarak burada tut", "Shelf — park files here for later")
         case .separator: return L("Simgeleri gruplara ayırır", "Splits icons into groups")
+        case .widget: return item.widget.map(WidgetOptionText.summary) ?? ""
+        case .group:
+            let names = (item.children ?? []).map(\.displayName)
+            return names.isEmpty ? L("Boş grup — uygulama ekle", "Empty group — add apps") : names.joined(separator: ", ")
+        case .runningApps: return L("Şu an açık olan uygulamalar", "The apps you have open right now")
         default: return (item.url?.path ?? item.path).replacingOccurrences(of: NSHomeDirectory(), with: "~")
         }
     }
@@ -251,6 +279,23 @@ struct DockItemRow: View {
                     .truncationMode(.middle)
             }
             Spacer(minLength: 8)
+            if hasOptions && !editing {
+                Button { optionsOpen = true } label: {
+                    Image(systemName: "slider.horizontal.3").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help(L("Eklenti ayarları", "Widget options"))
+                .popover(isPresented: $optionsOpen, arrowEdge: .trailing) {
+                    WidgetOptionsEditor(dockID: dockID, itemID: item.id)
+                }
+            }
+            if item.kind == .group && !editing {
+                Button { groupOpen = true } label: {
+                    Image(systemName: "square.grid.2x2").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help(L("Grubu düzenle", "Edit group"))
+            }
             if item.kind != .separator && !editing {
                 Button { beginRename() } label: {
                     Image(systemName: "pencil").foregroundStyle(.secondary)
@@ -276,7 +321,36 @@ struct DockItemRow: View {
                   : L("Dock'tan kaldır (dosyaya dokunulmaz)", "Remove from dock (the file is untouched)"))
         }
         .padding(.vertical, 1)
+        .sheet(isPresented: $groupOpen) {
+            GroupEditorSheet(title: L("Grubu düzenle", "Edit Group"), saveTitle: L("Kaydet", "Save"),
+                             name: item.customName ?? "",
+                             apps: (item.children ?? []).compactMap(\.url)) { name, apps in
+                let n = name.trimmingCharacters(in: .whitespaces)
+                let title = n.isEmpty ? L("Grup", "Group") : n
+                let children = apps.map { DockItem(kind: .app, url: $0) }
+                ConfigStore.shared.updateDock(dockID) { d in
+                    guard let i = d.items.firstIndex(where: { $0.id == item.id }) else { return }
+                    d.items[i].customName = title
+                    d.items[i].children = children
+                }
+            }
+        }
+        .onAppear {
+            // Visual checks: RIHTIM_UI_OPEN=widget-options / group-editor opens the first matching editor.
+            guard UIActions.isDryRun, let want = ProcessInfo.processInfo.environment["RIHTIM_UI_OPEN"] else { return }
+            let first = m.dock(dockID)?.items.first { want == "group-editor" ? $0.kind == .group : $0.widget?.type == .link }
+            guard first?.id == item.id else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                if want == "group-editor" { groupOpen = true } else { optionsOpen = true }
+            }
+        }
         .contextMenu {
+            if hasOptions {
+                Button(L("Eklenti ayarları…", "Widget Options…")) { optionsOpen = true }
+            }
+            if item.kind == .group {
+                Button(L("Grubu düzenle…", "Edit Group…")) { groupOpen = true }
+            }
             if item.kind != .separator {
                 Button(L("Yeniden adlandır", "Rename")) { beginRename() }
                 Divider()
@@ -304,6 +378,8 @@ struct DockItemRow: View {
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.accentColor.gradient))
+        case .widget, .group, .runningApps:
+            if let e = libraryEntry { LibraryTile(entry: e, size: 28) }
         default:
             Image(nsImage: item.icon).resizable().interpolation(.high)
         }

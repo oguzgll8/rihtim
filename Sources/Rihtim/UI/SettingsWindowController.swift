@@ -2,12 +2,13 @@ import AppKit
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable {
-    case general, docks, desktop, about
+    case general, docks, widgets, desktop, about
 
     var title: String {
         switch self {
         case .general: return L("Genel", "General")
         case .docks: return L("Dock'lar", "Docks")
+        case .widgets: return L("Eklentiler", "Widgets")
         case .desktop: return L("Masaüstü", "Desktop")
         case .about: return L("Hakkında", "About")
         }
@@ -17,6 +18,7 @@ enum SettingsTab: String, CaseIterable {
         switch self {
         case .general: return "gearshape"
         case .docks: return "dock.rectangle"
+        case .widgets: return "puzzlepiece.extension"
         case .desktop: return "menubar.dock.rectangle"
         case .about: return "info.circle"
         }
@@ -70,6 +72,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             switch tab {
             case .general: root = AnyView(GeneralSettingsView())
             case .docks: root = AnyView(DocksSettingsView())
+            case .widgets: root = AnyView(WidgetLibraryView())
             case .desktop: root = AnyView(DesktopSettingsView())
             case .about: root = AnyView(AboutSettingsView())
             }
@@ -124,6 +127,10 @@ final class SettingsModel: ObservableObject {
 
     @Published private(set) var settings: AppSettings
     @Published var selectedDockID: UUID?
+    /// Target dock in the widget library (nil = first enabled dock).
+    @Published var libraryDockID: UUID?
+    /// Set to open the "new app group" sheet in the widget library (menu bar → Uygulama grubu…).
+    @Published var wantsGroupEditor = false
     @Published private(set) var launch: LaunchAtLogin.State
     @Published var launchError: String?
     private var observer: NSObjectProtocol?
