@@ -291,8 +291,25 @@ final class DockView: NSView, NSDraggingSource {
         metrics.vertical ? g.alongMax - (p.y + g.panelFrame.minY) : (p.x + g.panelFrame.minX) - g.alongMin
     }
 
+    /// After an animation (or an interrupted one, e.g. a quick ⌘-double-click) snap the shadow layer back
+    /// onto the glass so the darkened area can't end up shorter than the dock background.
+    private func syncBackgroundLayers() {
+        let bg = bgContainer.frame
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if bgShadow.frame != bg { bgShadow.frame = bg }
+        bgShadow.layer?.shadowPath = CGPath(roundedRect: CGRect(origin: .zero, size: bg.size),
+                                            cornerWidth: Theme.dockCornerRadius, cornerHeight: Theme.dockCornerRadius, transform: nil)
+        CATransaction.commit()
+        markNeedsDisplay(bgView)
+    }
+
+    private var layoutGeneration = 0
+
     func relayout(animated: Bool, duration: CGFloat? = nil) {
         guard let g = geometry else { return }
+        layoutGeneration &+= 1
+        let gen = layoutGeneration
         let duration = duration ?? 0.2 * motionFactor
         let m = metrics
         let gap = gapCell.map { DockLayoutEngine.Gap(index: $0, length: m.itemAlong) }
@@ -392,6 +409,10 @@ final class DockView: NSView, NSDraggingSource {
                 c.place(frame: frames[i], iconSize: L.iconSizes[i])
                 c.alphaValue = i == dragSourceIndex ? 0 : 1
             }
+        } completionHandler: { [weak self] in
+            // Only the newest layout pass snaps the layers (hover relayouts overlap constantly).
+            guard let self, self.layoutGeneration == gen else { return }
+            self.syncBackgroundLayers()
         }
         CATransaction.commit()
         // Redraw the themed background's drawn parts (hairline) at the new size instead of stretching.

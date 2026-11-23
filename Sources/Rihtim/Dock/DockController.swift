@@ -764,6 +764,11 @@ final class DockController {
                 menu.addItem(DockMenuItem(L("Finder'da göster", "Show in Finder"), enabled: cell.exists) {
                     if let u = item.url { NSWorkspace.shared.activateFileViewerSelecting([u]) }
                 })
+                let copyPath = DockMenuItem(L("Yolu kopyala", "Copy Path"), enabled: item.url != nil) {
+                    if let u = item.url { FileOps.copyPaths([u]) }
+                }
+                copyPath.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil)
+                menu.addItem(copyPath)
                 menu.addItem(DockMenuItem(L("Adını değiştir…", "Rename…")) { [weak self] in self?.rename(item) })
                 menu.addItem(.separator())
                 if item.kind == .app, cell.running, let path = item.url?.standardizedFileURL.path,

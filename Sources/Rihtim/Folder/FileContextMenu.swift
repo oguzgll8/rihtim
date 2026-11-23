@@ -78,6 +78,11 @@ enum FileContextMenu {
         copy.isEnabled = !urls.isEmpty
         menu.addItem(copy)
 
+        let path = ClosureMenuItem(L("Yolu kopyala", "Copy Path")) { FileOps.copyPaths(urls) }
+        path.isEnabled = !urls.isEmpty
+        path.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil)
+        menu.addItem(path)
+
         if !extra.isEmpty || includeTrash { menu.addItem(.separator()) }
         extra.forEach(menu.addItem)
         if includeTrash {

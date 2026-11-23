@@ -189,6 +189,14 @@ enum FileOps {
         NSWorkspace.shared.activateFileViewerSelecting(urls)
     }
 
+    /// Copies the POSIX path(s), one per line, as plain text (like Finder's "Copy as Pathname").
+    static func copyPaths(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(urls.map(\.path).joined(separator: "\n"), forType: .string)
+    }
+
     static func copyToPasteboard(_ urls: [URL]) {
         let pb = NSPasteboard.general
         pb.clearContents()
