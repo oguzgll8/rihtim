@@ -1,21 +1,33 @@
 import AppKit
 
-/// One icon in the dock (or the search glyph, or a separator). Layer-backed; the icon is a
-/// bitmap rendered once at the largest size it can appear (magnified, Retina) so scaling is
-/// GPU-cheap and always crisp.
+/// One icon in the dock (or the search glyph, a separator, a live widget, or one app of the
+/// open-apps section). Layer-backed; the icon is a bitmap rendered once at the largest size it can
+/// appear (magnified, Retina) so scaling is GPU-cheap and always crisp.
 final class DockItemCell: NSView {
     let kind: DockCellKind
     private(set) var item: DockItem?
+    /// kind == .running
+    private(set) var runningApp: NSRunningApplication?
+    /// kind == .item(.widget): created once per cell, torn down when the cell goes away.
+    private(set) var widget: DockWidget?
+    /// Widget label / badge / peek changed (the dock refreshes its peek panels).
+    var onWidgetChange: (() -> Void)?
+    /// Bundle id of an app item / running app (badges).
+    private(set) var bundleID: String?
     private(set) var metrics: DockMetrics
     private(set) var iconSize: CGFloat
     private(set) var exists = true
     private(set) var displayName = ""
 
     var hovered = false { didSet { if hovered != oldValue { updateHighlight() } } }
-    var pressed = false { didSet { if pressed != oldValue { updateIconContents() } } }
+    var pressed = false { didSet { if pressed != oldValue { updateIconContents(); widget?.view.alphaValue = pressed ? 0.62 : 1 } } }
     var dropTarget = false { didSet { if dropTarget != oldValue { updateHighlight() } } }
     var running = false { didSet { if running != oldValue { dotLayer.isHidden = !running } } }
+    /// Shelf item count.
     var badgeCount = 0 { didSet { if badgeCount != oldValue { updateBadge() } } }
+    /// App notification badge (lsappinfo StatusLabel), nil = none.
+    var appBadge: String? { didSet { if appBadge != oldValue { updateBadge() } } }
+    private var widgetActive = false
 
     private let highlightLayer = CALayer()
     private let iconLayer = CALayer()
@@ -55,7 +67,7 @@ final class DockItemCell: NSView {
         dotLayer.isHidden = true
         root.addSublayer(dotLayer)
 
-        lineLayer.isHidden = kind != .item(.separator)
+        lineLayer.isHidden = !kind.isDivider
         root.addSublayer(lineLayer)
 
         label.font = Theme.labelFont
@@ -80,11 +92,61 @@ final class DockItemCell: NSView {
         warning.isHidden = true
         addSubview(warning)
 
+        if kind == .item(.app) { bundleID = item?.url.flatMap { Bundle(url: $0)?.bundleIdentifier } }
+        makeWidgetIfNeeded()
         refreshItem()
         updateColors()
     }
 
+    /// One app of the open-apps section.
+    convenience init(runningApp app: NSRunningApplication, metrics: DockMetrics) {
+        self.init(kind: .running, item: nil, metrics: metrics)
+        runningApp = app
+        bundleID = app.bundleIdentifier
+        running = true
+        dotLayer.isHidden = false
+        refreshItem()
+    }
+
     required init?(coder: NSCoder) { fatalError("init(coder:) not used") }
+
+    // MARK: Widget
+
+    private func makeWidgetIfNeeded() {
+        guard kind == .item(.widget), widget == nil, let item else { return }
+        guard let w = WidgetRegistry.make(item) ?? DockDebugWidget.make(item) else { return }
+        widget = w
+        w.onChange = { [weak self] in
+            if Thread.isMainThread { self?.widgetDidChange() } else { DispatchQueue.main.async { self?.widgetDidChange() } }
+        }
+        w.view.frame = iconRect
+        addSubview(w.view, positioned: .below, relativeTo: label)
+        iconLayer.isHidden = true
+        if widgetActive { w.setActive(true) }
+    }
+
+    private func widgetDidChange() {
+        guard widget != nil else { return }
+        refreshItem()
+        updateBadge()
+        onWidgetChange?()
+    }
+
+    /// true while the dock is on screen.
+    func setWidgetActive(_ on: Bool) {
+        guard on != widgetActive else { return }
+        widgetActive = on
+        widget?.setActive(on)
+    }
+
+    func teardownWidget() {
+        guard let w = widget else { return }
+        widget = nil
+        w.onChange = nil
+        w.teardown()
+        w.view.removeFromSuperview()
+        iconLayer.isHidden = false
+    }
 
     override var isFlipped: Bool { false }
     /// The dock view handles all mouse events itself.
@@ -92,6 +154,10 @@ final class DockItemCell: NSView {
 
     var itemID: UUID? { item?.id }
     var isSeparator: Bool { kind == .item(.separator) }
+    var isDivider: Bool { kind.isDivider }
+    /// false: the open-apps section follows a separator, which already draws the line.
+    var showsDividerLine = true { didSet { lineLayer.isHidden = !(kind.isDivider && showsDividerLine) } }
+    var debugLine: String { "line=\(NSStringFromRect(lineLayer.frame)) hidden=\(lineLayer.isHidden) frame=\(NSStringFromRect(frame)) alpha=\(alphaValue)" }
     var isLabelTruncated: Bool {
         !label.isHidden && label.intrinsicContentSize.width > label.frame.width + 0.5
     }
@@ -99,9 +165,21 @@ final class DockItemCell: NSView {
     // MARK: Model
 
     func update(item newItem: DockItem) {
-        let iconChanged = newItem.path != item?.path || newItem.bookmark != item?.bookmark || newItem.kind != item?.kind
+        let old = item
+        let iconChanged = newItem.path != old?.path || newItem.bookmark != old?.bookmark || newItem.kind != old?.kind ||
+            newItem.children != old?.children || newItem.widget?.type != old?.widget?.type
         item = newItem
         if iconChanged { normalImage = nil; renderedFor = (0, 0) }
+        if kind == .item(.app), iconChanged { bundleID = newItem.url.flatMap { Bundle(url: $0)?.bundleIdentifier } }
+        if kind == .item(.widget) {
+            if newItem.widget?.type != old?.widget?.type {
+                teardownWidget()
+                makeWidgetIfNeeded()
+                layoutContent()
+            } else if let spec = newItem.widget, spec != old?.widget {
+                widget?.update(spec: spec)
+            }
+        }
         refreshItem()
     }
 
@@ -115,10 +193,13 @@ final class DockItemCell: NSView {
 
     /// Re-reads existence and name (cheap) and re-renders the icon when needed.
     func refreshItem() {
-        if let item {
+        if let app = runningApp {
+            exists = true
+            displayName = app.localizedName ?? app.bundleURL?.deletingPathExtension().lastPathComponent ?? ""
+        } else if let item {
             let ok = item.exists
             if ok != exists { exists = ok; normalImage = nil; renderedFor = (0, 0) }
-            displayName = item.displayName
+            if let w = widget, !w.label.isEmpty { displayName = w.label } else { displayName = item.displayName }
         } else {
             exists = true
             displayName = L("Ara", "Search")
@@ -133,9 +214,11 @@ final class DockItemCell: NSView {
 
     private func sourceImage() -> NSImage? {
         switch kind {
-        case .search: return nil
-        case .item(.separator): return nil
+        case .search, .item(.separator), .item(.runningApps): return nil
         case .item(.shelf): return DockIcons.shelf
+        case .item(.widget): return widget == nil ? DockIcons.widgetTile(item?.widget?.type) : nil
+        case .item(.group): return DockIcons.group(item?.children ?? [])
+        case .running: return runningApp?.icon
         default: return item?.icon
         }
     }
@@ -214,13 +297,22 @@ final class DockItemCell: NSView {
         updateColors()
         CATransaction.begin()
         CATransaction.setAnimationDuration(0.12)
-        highlightLayer.isHidden = !(hovered || dropTarget) || isSeparator
+        highlightLayer.isHidden = !(hovered || dropTarget) || isDivider
         CATransaction.commit()
     }
 
+    /// Widget badge, else the app's notification badge, else the shelf count.
+    var badgeText: String? {
+        if let b = widget?.badge, !b.isEmpty { return b }
+        if let b = appBadge, !b.isEmpty { return b }
+        if badgeCount > 0 { return badgeCount > 99 ? "99+" : "\(badgeCount)" }
+        return nil
+    }
+
     private func updateBadge() {
-        badge.isHidden = badgeCount <= 0
-        badgeLabel.stringValue = badgeCount > 99 ? "99+" : "\(badgeCount)"
+        let text = badgeText
+        badge.isHidden = text == nil
+        badgeLabel.stringValue = text ?? ""
         layoutContent()
     }
 
@@ -244,7 +336,7 @@ final class DockItemCell: NSView {
         switch kind {
         case .search:
             return NSRect(x: (b.width - 16) / 2, y: (b.height - 16) / 2, width: 16, height: 16)
-        case .item(.separator):
+        case .item(.separator), .item(.runningApps):
             return .zero
         default:
             let labelSpace: CGFloat = m.labels ? DockMetrics.labelHeight : 0
@@ -261,8 +353,9 @@ final class DockItemCell: NSView {
         let b = bounds
         let ir = iconRect
         iconLayer.frame = ir
+        widget?.view.frame = ir
         switch kind {
-        case .item(.separator):
+        case .item(.separator), .item(.runningApps):
             if metrics.vertical {
                 let w = min(b.width - 16, metrics.icon * 0.9)
                 lineLayer.frame = CGRect(x: (b.width - w) / 2, y: floor(b.height / 2), width: w, height: 1)
@@ -338,6 +431,12 @@ final class DockItemCell: NSView {
     /// Image used while dragging this cell.
     func dragImage() -> NSImage {
         if let n = normalImage { return NSImage(cgImage: n, size: iconRect.size) }
+        if let v = widget?.view, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep)
+            let img = NSImage(size: v.bounds.size)
+            img.addRepresentation(rep)
+            return img
+        }
         return NSImage(size: iconRect.size)
     }
 }

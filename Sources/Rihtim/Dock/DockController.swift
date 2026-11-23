@@ -4,6 +4,8 @@ import AppKit
 ///
 /// Auto-hide rules (event driven, no polling):
 /// - hidden: only the 2 pt trigger strip is on screen. Mouse rest (revealDelay) or a file drag reveals.
+///   Edges shared with the menu bar (top) or the macOS Dock get no strip (it would swallow their
+///   clicks): a pointer watcher looks at the outermost 2 pt band instead and needs a longer rest.
 /// - shown: global + local mouse monitors exist only in this state; leaving the hot zone starts a
 ///   hideDelay timer, which re-checks the real pointer position and holds before hiding.
 /// - every animation completion reconciles with `NSEvent.mouseLocation`, so the dock can never stay
@@ -34,6 +36,13 @@ final class DockController {
     private var revealDelay: Double
     private var hideDelay: Double
     private var globalKey: GlobalKey
+    private var motionFactor: Double
+    private var hotKeyAutoHideAfter: Double
+    private var stickyWork: DispatchWorkItem?
+    /// Pointer watcher for edges without a trigger window (see `DockGeometry.triggerUsesWatcher`).
+    private var edgeWatch: [Any] = []
+    private var peeks: [UUID: DockPeekPanel] = [:]
+    private(set) var badgesEnabled: Bool
 
     /// Global settings that change how the dock is drawn.
     private struct GlobalKey: Equatable {
@@ -56,7 +65,11 @@ final class DockController {
         self.revealDelay = s.revealDelay
         self.hideDelay = s.hideDelay
         self.globalKey = GlobalKey(s)
+        self.motionFactor = s.motionSpeed.factor
+        self.hotKeyAutoHideAfter = s.hotKeyAutoHideAfter
+        self.badgesEnabled = s.showBadges
         view = DockView(metrics: DockController.metrics(def, s))
+        view.motionFactor = CGFloat(s.motionSpeed.factor)
         trigger = EdgeTriggerWindow(edge: def.edge)
         trigger.controller = self
         view.controller = self
@@ -75,10 +88,15 @@ final class DockController {
     }
 
     func teardown() {
-        cancelReveal(); cancelHide(); removeMonitors()
+        cancelReveal(); cancelHide(); removeMonitors(); removeEdgeWatch(); cancelSticky()
         animGen += 1
+        visibility = .hidden
+        removePeeks()
+        view.teardownWidgets()
+        if let id = GroupPanelController.shared.itemID, def.items.contains(where: { $0.id == id }) { GroupPanelController.shared.close() }
         panel.orderOut(nil); trigger.orderOut(nil)
         panel.close(); trigger.close()
+        DockManager.shared.dockVisibilityChanged()
     }
 
     // MARK: Settings
@@ -88,6 +106,13 @@ final class DockController {
         def = new
         revealDelay = s.revealDelay
         hideDelay = s.hideDelay
+        motionFactor = s.motionSpeed.factor
+        view.motionFactor = CGFloat(motionFactor)
+        hotKeyAutoHideAfter = s.hotKeyAutoHideAfter
+        if badgesEnabled != s.showBadges {
+            badgesEnabled = s.showBadges
+            view.applyAppBadges(DockBadgeMonitor.shared.labels(enabled: badgesEnabled))
+        }
         let newKey = GlobalKey(s)
         let m = DockController.metrics(new, s)
         let keyChanged = newKey != globalKey
@@ -114,6 +139,7 @@ final class DockController {
             if autoHideActive { reconcile() } else { reveal() }
         }
         if old.hideInFullscreen != new.hideInFullscreen || old.screenID != new.screenID { updateFullscreen() }
+        updatePeeks()
     }
 
     // MARK: Geometry
@@ -130,7 +156,13 @@ final class DockController {
         let cameBack = screenMissing
         screenMissing = false
         screen = s
-        let g = DockGeometry.compute(metrics: view.metrics, kinds: view.cells.map(\.kind), screen: s, position: CGFloat(def.position))
+        var g = DockGeometry.compute(metrics: view.metrics, kinds: view.cells.map(\.kind), screen: s, position: CGFloat(def.position))
+        // Content change while visible: keep a panel that still fits so cells glide instead of jumping.
+        if animated, let old = geometry?.panelFrame, old.contains(g.minPanelFrame),
+           def.edge.isVertical ? (old.minX == g.panelFrame.minX && old.width == g.panelFrame.width)
+                               : (old.minY == g.panelFrame.minY && old.height == g.panelFrame.height) {
+            g.panelFrame = old
+        }
         let panelMoved = geometry?.panelFrame != g.panelFrame
         geometry = g
         if panelMoved { panel.setFrame(g.panelFrame, display: false) }
@@ -143,6 +175,7 @@ final class DockController {
             view.slider.setFrameOrigin(.zero)
         }
         warnAboutNativeDock(screen: s)
+        if visibility == .hidden { showTriggerIfNeeded() }
         if cameBack {
             NSLog("Rıhtım: screen for dock “\(def.name)” is back")
             if autoHideActive { enterHidden() } else { reveal() }
@@ -180,6 +213,9 @@ final class DockController {
         cancelReveal()
         guard !suppressed, geometry != nil else { return }
         if isShown { cancelHide(); if autoHideActive { installMonitors() }; return }
+        // Apps launched/quit while hidden: rebuild the open-apps section before sliding in.
+        if view.refreshRunningApps() { relayout() }
+        guard !suppressed, geometry != nil else { return }
         let from = visibility
         visibility = .showing
         visitedSinceReveal = false
@@ -187,36 +223,39 @@ final class DockController {
         let gen = animGen
         view.refreshItemStates()
         trigger.orderOut(nil)
+        removeEdgeWatch()
+        removePeeks()
+        view.setWidgetsActive(true)
         if from == .hidden {
             view.slider.setFrameOrigin(reduceMotion ? .zero : view.hiddenOffset())
             panel.alphaValue = reduceMotion ? 0 : 1
         }
         panel.orderFrontRegardless()
         if autoHideActive { installMonitors() }
+        DockManager.shared.dockVisibilityChanged()
         let done = { [weak self] in
             guard let self, gen == self.animGen else { return }
             self.visibility = .shown
+            self.view.slider.layer?.removeAnimation(forKey: "slide")
             self.view.slider.setFrameOrigin(.zero)
             self.panel.alphaValue = 1
             self.reconcile()
         }
         guard animated else { done(); return }
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = reduceMotion ? 0.2 : 0.18
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            ctx.allowsImplicitAnimation = true
-            if reduceMotion {
-                view.slider.setFrameOrigin(.zero)
+        if reduceMotion {
+            view.slider.setFrameOrigin(.zero)
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.2 * motionFactor
                 panel.animator().alphaValue = 1
-            } else {
-                panel.alphaValue = 1
-                view.slider.animator().setFrameOrigin(.zero)
-            }
-        }, completionHandler: done)
+            }, completionHandler: done)
+        } else {
+            panel.alphaValue = 1
+            slide(to: .zero, revealing: true, completion: done)
+        }
     }
 
     func hide(animated: Bool = true) {
-        cancelHide(); cancelReveal()
+        cancelHide(); cancelReveal(); cancelSticky()
         guard isShown else { return }
         visibility = .hiding
         sticky = false
@@ -230,16 +269,47 @@ final class DockController {
             self.reconcile()
         }
         guard animated else { done(); return }
-        NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = reduceMotion ? 0.2 : 0.18
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            ctx.allowsImplicitAnimation = true
-            if reduceMotion {
+        if reduceMotion {
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.2 * motionFactor
                 panel.animator().alphaValue = 0
-            } else {
-                view.slider.animator().setFrameOrigin(view.hiddenOffset())
-            }
-        }, completionHandler: done)
+            }, completionHandler: done)
+        } else {
+            slide(to: view.hiddenOffset(), revealing: false, completion: done)
+        }
+    }
+
+    /// Moves the content to `target` from wherever it is on screen right now (so an interrupted
+    /// reveal/hide turns around smoothly). Reveal: critically damped spring (no overshoot, no
+    /// glitch at the edge). Hide: short ease-in. Durations follow settings.motionSpeed.
+    private func slide(to target: NSPoint, revealing: Bool, completion: @escaping () -> Void) {
+        let slider = view.slider
+        guard let layer = slider.layer else { slider.setFrameOrigin(target); completion(); return }
+        let from = layer.presentation()?.position ?? layer.position
+        layer.removeAnimation(forKey: "slide")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        slider.setFrameOrigin(target)
+        CATransaction.commit()
+        let to = layer.position
+        guard from != to else { completion(); return }
+        let anim: CABasicAnimation
+        if revealing {
+            let spring = CASpringAnimation(perceptualDuration: 0.3 * motionFactor, bounce: 0)
+            spring.duration = spring.settlingDuration
+            anim = spring
+        } else {
+            anim = CABasicAnimation()
+            anim.duration = 0.2 * motionFactor
+            anim.timingFunction = CAMediaTimingFunction(controlPoints: 0.45, 0, 0.85, 0.55)
+        }
+        anim.keyPath = "position"
+        anim.fromValue = NSValue(point: from)
+        anim.toValue = NSValue(point: to)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock(completion)
+        layer.add(anim, forKey: "slide")
+        CATransaction.commit()
     }
 
     /// Settle in the hidden state immediately (no animation).
@@ -247,11 +317,16 @@ final class DockController {
         animGen += 1
         visibility = .hidden
         sticky = false
+        cancelSticky()
         panel.orderOut(nil)
+        view.slider.layer?.removeAnimation(forKey: "slide")
         view.slider.setFrameOrigin(view.hiddenOffset())
         panel.alphaValue = 1
         removeMonitors()
+        view.setWidgetsActive(false)
         showTriggerIfNeeded()
+        updatePeeks()
+        DockManager.shared.dockVisibilityChanged()
     }
 
     /// Screen gone / fullscreen: nothing of this dock on screen.
@@ -259,14 +334,125 @@ final class DockController {
         cancelReveal(); cancelHide()
         enterHidden()
         trigger.orderOut(nil)
+        removeEdgeWatch()
+        removePeeks()
     }
 
     private func showTriggerIfNeeded() {
         if autoHideActive && !suppressed && visibility == .hidden {
-            trigger.orderFrontRegardless()
+            if geometry?.triggerUsesWatcher == true {
+                trigger.orderOut(nil)
+                installEdgeWatch()
+            } else {
+                removeEdgeWatch()
+                trigger.orderFrontRegardless()
+            }
         } else {
             trigger.orderOut(nil)
+            removeEdgeWatch()
         }
+    }
+
+    // MARK: Edge watcher (top edge / the macOS Dock's edge)
+
+    /// Only mouse-move events, only while hidden: zero cost while the pointer is still.
+    private func installEdgeWatch() {
+        guard edgeWatch.isEmpty else { return }
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        if let g = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] _ in self?.edgeWatchMoved() }) {
+            edgeWatch.append(g)
+        }
+        if let l = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { [weak self] e in self?.edgeWatchMoved(); return e }) {
+            edgeWatch.append(l)
+        }
+    }
+
+    private func removeEdgeWatch() {
+        for m in edgeWatch { NSEvent.removeMonitor(m) }
+        edgeWatch.removeAll()
+    }
+
+    private var watchDelay: Double { max(revealDelay, 0.3) }
+
+    private func edgeWatchMoved() {
+        guard autoHideActive, !suppressed, visibility == .hidden, let g = geometry else { return }
+        // The outermost band only (pointer pushed against the edge), a little wider across so the
+        // very last pixel row/column counts.
+        let band = g.metrics.vertical ? g.triggerFrame.insetBy(dx: -2, dy: 0) : g.triggerFrame.insetBy(dx: 0, dy: -2)
+        if band.contains(NSEvent.mouseLocation) {
+            scheduleReveal(delay: watchDelay)
+        } else {
+            cancelReveal()
+        }
+    }
+
+    // MARK: Peeks
+
+    /// Widgets with a `peekView` get a small tile at the edge while this auto-hide dock is hidden.
+    func updatePeeks() {
+        let want = visibility == .hidden && autoHideActive && !suppressed && geometry != nil
+        var used = Set<UUID>()
+        if want, let s = screen {
+            for c in view.cells {
+                guard let id = c.itemID, let w = c.widget, let pv = w.peekView else { continue }
+                used.insert(id)
+                let r = view.iconRectOnScreen(c)
+                let along = def.edge.isVertical ? r.midY : r.midX
+                let frame = DockPeekPanel.frame(edge: def.edge, screen: s, along: along)
+                let p: DockPeekPanel
+                if let existing = peeks[id] { p = existing } else {
+                    p = DockPeekPanel()
+                    p.appearance = Theme.appearance
+                    p.host.onClick = { [weak self] in self?.peekClicked(id) }
+                    p.host.onHover = { [weak self] inside in self?.peekHovered(id, inside) }
+                    peeks[id] = p
+                }
+                p.host.setContent(pv)
+                if p.frame != frame { p.setFrame(frame, display: false) }
+                if !p.isVisible {
+                    p.alphaValue = 0
+                    p.orderFrontRegardless()
+                    NSAnimationContext.runAnimationGroup { ctx in
+                        ctx.duration = 0.22 * motionFactor
+                        p.animator().alphaValue = 1
+                    }
+                }
+            }
+        }
+        for (id, p) in peeks where !used.contains(id) {
+            p.orderOut(nil)
+            p.host.releaseContent()
+            peeks[id] = nil
+        }
+    }
+
+    private func removePeeks() {
+        for p in peeks.values { p.orderOut(nil); p.host.releaseContent() }
+        if !peeks.isEmpty { DockHoverBubble.shared.hide() }
+        peeks.removeAll()
+    }
+
+    private func peekClicked(_ id: UUID) {
+        guard let p = peeks[id], let c = view.cell(for: id), let w = c.widget, let s = screen else { return }
+        DockHoverBubble.shared.hide()
+        w.click(anchor: p.frame, edge: def.edge, screen: s)
+    }
+
+    private func peekHovered(_ id: UUID, _ inside: Bool) {
+        guard inside, let p = peeks[id], let c = view.cell(for: id) else { DockHoverBubble.shared.hide(); return }
+        DockHoverBubble.shared.show(c.displayName, anchor: p.frame, edge: def.edge, appearance: Theme.appearance)
+    }
+
+    /// A widget's label / badge / peek view changed.
+    func widgetChanged() {
+        if visibility == .hidden { updatePeeks() }
+    }
+
+    /// NSWorkspace launch / quit / activation: running dots and the open-apps section.
+    func runningAppsChanged() {
+        guard isShown else { return }   // refreshed on the next reveal
+        view.updateRunning()
+        if view.refreshRunningApps() { relayout(animated: true) }
     }
 
     /// Bring the visible state in line with the real pointer position and settings.
@@ -280,7 +466,9 @@ final class DockController {
         case .hidden:
             if !autoHideActive { reveal(); return }
             showTriggerIfNeeded()
-            if g.triggerFrame.insetBy(dx: -1, dy: -1).contains(NSEvent.mouseLocation) { scheduleReveal() }
+            if g.triggerFrame.insetBy(dx: -1, dy: -1).contains(NSEvent.mouseLocation) {
+                scheduleReveal(delay: g.triggerUsesWatcher ? watchDelay : nil)
+            }
         case .showing, .hiding:
             break // the animation's completion reconciles
         }
@@ -337,7 +525,7 @@ final class DockController {
 
     private func cancelHide() { hideWork?.cancel(); hideWork = nil }
 
-    private func scheduleReveal() {
+    private func scheduleReveal(delay: Double? = nil) {
         guard revealWork == nil else { return }
         let w = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -347,7 +535,7 @@ final class DockController {
             if g.triggerFrame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation) { self.reveal() }
         }
         revealWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, revealDelay), execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay ?? revealDelay), execute: w)
     }
 
     private func cancelReveal() { revealWork?.cancel(); revealWork = nil }
@@ -395,7 +583,26 @@ final class DockController {
         userHidden = false
         sticky = autoHideActive
         reveal()
+        scheduleStickyTimeout()
     }
+
+    /// settings.hotKeyAutoHideAfter: a hot-key reveal the pointer never visits hides again (0 = stays).
+    private func scheduleStickyTimeout() {
+        cancelSticky()
+        guard sticky, hotKeyAutoHideAfter > 0 else { return }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.stickyWork = nil
+            guard self.sticky, !self.visitedSinceReveal, self.isShown else { return }
+            self.sticky = false
+            guard let g = self.geometry, !g.hotZone.contains(NSEvent.mouseLocation), !self.isHeld else { return }
+            self.hide()
+        }
+        stickyWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + hotKeyAutoHideAfter, execute: w)
+    }
+
+    private func cancelSticky() { stickyWork?.cancel(); stickyWork = nil }
 
     func toggleHide() {
         sticky = false
@@ -408,7 +615,9 @@ final class DockController {
         return "dock “\(def.name)” edge=\(def.edge.rawValue) vis=\(visibility) panelVisible=\(panel.isVisible) triggerVisible=\(trigger.isVisible) " +
             "suppressed=\(suppressed) autoHide=\(autoHideActive) sticky=\(sticky) holds=\(localHolds) panel=\(NSStringFromRect(f)) " +
             "slider=\(NSStringFromPoint(o)) trigger=\(NSStringFromRect(trigger.frame)) hot=\(geometry.map { NSStringFromRect($0.hotZone) } ?? "-") " +
-            "monitors=\(monitors.count) overflow=\(geometry?.overflow ?? false) cells=\(view.cells.count)"
+            "monitors=\(monitors.count) edgeWatch=\(edgeWatch.count) watcherMode=\(geometry?.triggerUsesWatcher ?? false) " +
+            "peeks=\(peeks.values.map { NSStringFromRect($0.frame) }) stickyTimer=\(stickyWork != nil) " +
+            "overflow=\(geometry?.overflow ?? false) cells=\(view.cells.count)"
     }
 
     // MARK: Fullscreen
@@ -442,7 +651,7 @@ final class DockController {
                 ShelfController.shared.close()
             } else {
                 if FolderPreviewController.shared.isOpen { FolderPreviewController.shared.close() }
-                ShelfController.shared.show(anchor: view.iconRectOnScreen(cell), edge: def.edge, screen: s)
+                ShelfController.shared.show(anchor: panelAnchor(cell), edge: def.edge, screen: s)
             }
         case .item(.folder):
             guard let item = cell.item else { return }
@@ -452,7 +661,7 @@ final class DockController {
                 fp.close()
             } else {
                 if ShelfController.shared.isOpen { ShelfController.shared.close() }
-                fp.show(item: item, anchor: view.iconRectOnScreen(cell), edge: def.edge, screen: s)
+                fp.show(item: item, anchor: panelAnchor(cell), edge: def.edge, screen: s)
             }
         case .item(.app), .item(.file):
             guard let item = cell.item else { return }
@@ -461,19 +670,73 @@ final class DockController {
             cell.bounce()
             FileOps.open(item)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.view.updateRunning() }
-        case .item(.widget), .item(.group), .item(.runningApps):
-            break   // TODO(Dock agent): widget click / group grid / running apps section
+        case .item(.widget):
+            closePanels(except: nil)
+            if let w = cell.widget { w.click(anchor: panelAnchor(cell), edge: def.edge, screen: s) }
+            else { cell.bounce() }   // placeholder tile: the widget isn't available in this build
+        case .item(.group):
+            guard let item = cell.item else { return }
+            closePanels(except: .group)
+            GroupPanelController.shared.toggle(item: item, anchor: panelAnchor(cell), edge: def.edge, screen: s)
+        case .item(.runningApps):
+            break   // the section's divider
+        case .running:
+            guard let app = cell.runningApp else { return }
+            closePanels(except: nil)
+            if let u = app.bundleURL { FileOps.openApplication(u) }
+            else { if app.isHidden { app.unhide() }; app.activate() }
         }
         DispatchQueue.main.async { [weak self] in self?.reconcile() }
     }
 
+    /// Where panels opened from `cell` attach: the icon, plus its label on a top dock (the label sits
+    /// between the icon and the panel there).
+    private func panelAnchor(_ cell: DockItemCell) -> NSRect {
+        let icon = view.iconRectOnScreen(cell)
+        guard def.edge == .top, let w = view.window else { return icon }
+        let f = w.convertToScreen(cell.convert(cell.bounds, to: nil))
+        return NSRect(x: icon.minX, y: f.minY, width: icon.width, height: icon.maxY - f.minY)
+    }
+
+    private enum PanelKind { case group }
+
+    private func closePanels(except keep: PanelKind?) {
+        if FolderPreviewController.shared.isOpen { FolderPreviewController.shared.close() }
+        if ShelfController.shared.isOpen { ShelfController.shared.close() }
+        if keep != .group, GroupPanelController.shared.isOpen { GroupPanelController.shared.close() }
+    }
+
     func showMenu(for cell: DockItemCell?, event: NSEvent, in v: NSView) {
+        let menu = buildMenu(for: cell)
+        hold(true)
+        NSMenu.popUpContextMenu(menu, with: event, for: v)
+        hold(false)
+    }
+
+    func buildMenu(for cell: DockItemCell?) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        if let cell, let item = cell.item {
+        if let cell, cell.kind == .running, let app = cell.runningApp {
+            RunningApps.menuItems(for: app).forEach(menu.addItem)
+            menu.addItem(.separator())
+        } else if let cell, let item = cell.item {
             switch item.kind {
             case .separator:
                 menu.addItem(DockMenuItem(L("Ayırıcıyı kaldır", "Remove Separator")) { [weak self] in self?.remove(item.id) })
+            case .runningApps:
+                menu.addItem(DockMenuItem(L("Açık uygulamaları kaldır", "Remove Open Apps")) { [weak self] in self?.remove(item.id) })
+            case .widget:
+                let extra = cell.widget?.menuItems() ?? []
+                extra.forEach(menu.addItem)
+                if !extra.isEmpty { menu.addItem(.separator()) }
+                menu.addItem(DockMenuItem(L("Dock'tan kaldır", "Remove from Dock")) { [weak self] in self?.remove(item.id) })
+            case .group:
+                let any = (item.children ?? []).contains { $0.exists }
+                menu.addItem(DockMenuItem(L("Aç", "Open")) { [weak self] in self?.activate(cell) })
+                menu.addItem(DockMenuItem(L("Hepsini aç", "Open All"), enabled: any) { GroupPanelController.openAll(item) })
+                menu.addItem(DockMenuItem(L("Adını değiştir…", "Rename…")) { [weak self] in self?.rename(item) })
+                menu.addItem(.separator())
+                menu.addItem(DockMenuItem(L("Dock'tan kaldır", "Remove from Dock")) { [weak self] in self?.remove(item.id) })
             case .shelf:
                 menu.addItem(DockMenuItem(L("Aç", "Open")) { [weak self] in self?.activate(cell) })
                 menu.addItem(.separator())
@@ -493,6 +756,11 @@ final class DockController {
                 })
                 menu.addItem(DockMenuItem(L("Adını değiştir…", "Rename…")) { [weak self] in self?.rename(item) })
                 menu.addItem(.separator())
+                if item.kind == .app, cell.running, let path = item.url?.standardizedFileURL.path,
+                   let app = RunningApps.app(forBundlePath: path) {
+                    RunningApps.menuItems(for: app).forEach(menu.addItem)
+                    menu.addItem(.separator())
+                }
                 if DesktopTidy.isStored(item.url) {
                     menu.addItem(DockMenuItem(L("Masaüstüne geri koy", "Put Back on Desktop")) { [weak self] in
                         guard let self else { return }
@@ -520,10 +788,7 @@ final class DockController {
             menu.addItem(.separator())
         }
         menu.addItem(DockMenuItem(L("Dock ayarları…", "Dock Settings…")) { SettingsWindowController.shared.show() })
-
-        hold(true)
-        NSMenu.popUpContextMenu(menu, with: event, for: v)
-        hold(false)
+        return menu
     }
 
     /// Index before the trailing separator + shelf, where new items go.
