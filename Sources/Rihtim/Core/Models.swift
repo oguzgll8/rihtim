@@ -1,0 +1,184 @@
+import AppKit
+
+// Shared data model. Owned by the integrator; module agents may ADD fields, always decoded
+// with `decodeIfPresent` + a default so older config files keep loading.
+
+enum DockEdge: String, Codable, CaseIterable {
+    case left, right, top, bottom
+
+    var isVertical: Bool { self == .left || self == .right }
+}
+
+enum ItemKind: String, Codable {
+    case folder      // a Finder folder: click opens the contents grid
+    case file        // any document: click opens it
+    case app         // an .app bundle: click launches / activates it
+    case shelf       // the temporary holding area (one per dock at most)
+    case separator   // visual divider
+}
+
+struct DockItem: Codable, Identifiable, Hashable {
+    var id: UUID = UUID()
+    var kind: ItemKind
+    /// Absolute filesystem path (empty for shelf/separator).
+    var path: String = ""
+    /// Bookmark so the item survives the target being moved/renamed.
+    var bookmark: Data?
+    /// Optional user-chosen label.
+    var customName: String?
+
+    init(kind: ItemKind, url: URL? = nil, customName: String? = nil) {
+        self.kind = kind
+        if let url {
+            self.path = url.path
+            self.bookmark = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        }
+        self.customName = customName
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        kind = try c.decode(ItemKind.self, forKey: .kind)
+        path = try c.decodeIfPresent(String.self, forKey: .path) ?? ""
+        bookmark = try c.decodeIfPresent(Data.self, forKey: .bookmark)
+        customName = try c.decodeIfPresent(String.self, forKey: .customName)
+    }
+
+    /// Resolves the bookmark first (follows moves/renames), falls back to the stored path.
+    var url: URL? {
+        if kind == .shelf || kind == .separator { return nil }
+        if let bookmark {
+            var stale = false
+            if let u = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale) {
+                return u
+            }
+        }
+        return path.isEmpty ? nil : URL(fileURLWithPath: path)
+    }
+
+    var exists: Bool {
+        guard let u = url else { return kind == .shelf || kind == .separator }
+        return FileManager.default.fileExists(atPath: u.path)
+    }
+
+    var displayName: String {
+        if let customName, !customName.isEmpty { return customName }
+        switch kind {
+        case .shelf: return L("Raf", "Shelf")
+        case .separator: return ""
+        default:
+            guard let u = url else { return path }
+            return FileManager.default.displayName(atPath: u.path)
+        }
+    }
+
+    /// The real macOS icon (Finder folder, app icon, document icon) for this item.
+    var icon: NSImage {
+        switch kind {
+        case .shelf:
+            return NSImage(systemSymbolName: "tray.full", accessibilityDescription: displayName) ?? NSImage()
+        case .separator:
+            return NSImage()
+        default:
+            guard let u = url, FileManager.default.fileExists(atPath: u.path) else {
+                return NSWorkspace.shared.icon(for: .folder)
+            }
+            return NSWorkspace.shared.icon(forFile: u.path)
+        }
+    }
+}
+
+struct DockDef: Codable, Identifiable {
+    var id: UUID = UUID()
+    var name: String
+    var edge: DockEdge = .left
+    /// Display identifier (`CGDirectDisplayID` as string). nil = main screen.
+    var screenID: String?
+    var items: [DockItem] = []
+    var enabled: Bool = true
+    /// true: hides off-screen and reveals when the mouse touches the edge.
+    var autoHide: Bool = true
+    var iconSize: Double = 52
+    var hideInFullscreen: Bool = true
+    /// Position along the edge, 0 = start (top/left), 0.5 = centered, 1 = end.
+    var position: Double = 0.5
+
+    init(name: String, edge: DockEdge = .left, items: [DockItem] = []) {
+        self.name = name
+        self.edge = edge
+        self.items = items
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Dock"
+        edge = try c.decodeIfPresent(DockEdge.self, forKey: .edge) ?? .left
+        screenID = try c.decodeIfPresent(String.self, forKey: .screenID)
+        items = try c.decodeIfPresent([DockItem].self, forKey: .items) ?? []
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        autoHide = try c.decodeIfPresent(Bool.self, forKey: .autoHide) ?? true
+        iconSize = try c.decodeIfPresent(Double.self, forKey: .iconSize) ?? 52
+        hideInFullscreen = try c.decodeIfPresent(Bool.self, forKey: .hideInFullscreen) ?? true
+        position = try c.decodeIfPresent(Double.self, forKey: .position) ?? 0.5
+    }
+}
+
+enum AppearanceMode: String, Codable, CaseIterable { case system, light, dark }
+enum BackgroundStyle: String, Codable, CaseIterable { case glass, solid, clear }
+enum LanguagePref: String, Codable, CaseIterable { case system, tr, en }
+
+struct HotKeyDef: Codable, Equatable {
+    var keyCode: UInt32      // Carbon virtual key code
+    var modifiers: UInt32    // Carbon modifier mask (cmdKey | optionKey ...)
+}
+
+struct AppSettings: Codable {
+    var docks: [DockDef] = []
+    var appearance: AppearanceMode = .system
+    var background: BackgroundStyle = .glass
+    var language: LanguagePref = .system
+    var showLabels: Bool = true
+    var magnification: Bool = false
+    /// Seconds the mouse must rest on the edge before the dock slides in.
+    var revealDelay: Double = 0.12
+    /// Seconds after the mouse leaves before the dock slides out.
+    var hideDelay: Double = 0.6
+    /// Toggle all docks. Default ⌥⌘D (keyCode 2 = D, cmdKey|optionKey = 0x0100|0x0800).
+    var toggleHotKey: HotKeyDef? = HotKeyDef(keyCode: 2, modifiers: 0x0100 | 0x0800)
+    /// Search across dock folders. Default ⌥⌘F (keyCode 3 = F).
+    var searchHotKey: HotKeyDef? = HotKeyDef(keyCode: 3, modifiers: 0x0100 | 0x0800)
+    var launchAtLogin: Bool = false
+    /// Whether Rıhtım has turned off Finder desktop icons (so it can restore them).
+    var hideDesktopIcons: Bool = false
+    /// Paths currently parked on the shelf.
+    var shelfPaths: [String] = []
+    var firstRunDone: Bool = false
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AppSettings()
+        docks = try c.decodeIfPresent([DockDef].self, forKey: .docks) ?? d.docks
+        appearance = try c.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? d.appearance
+        background = try c.decodeIfPresent(BackgroundStyle.self, forKey: .background) ?? d.background
+        language = try c.decodeIfPresent(LanguagePref.self, forKey: .language) ?? d.language
+        showLabels = try c.decodeIfPresent(Bool.self, forKey: .showLabels) ?? d.showLabels
+        magnification = try c.decodeIfPresent(Bool.self, forKey: .magnification) ?? d.magnification
+        revealDelay = try c.decodeIfPresent(Double.self, forKey: .revealDelay) ?? d.revealDelay
+        hideDelay = try c.decodeIfPresent(Double.self, forKey: .hideDelay) ?? d.hideDelay
+        toggleHotKey = try c.decodeIfPresent(HotKeyDef.self, forKey: .toggleHotKey) ?? d.toggleHotKey
+        searchHotKey = try c.decodeIfPresent(HotKeyDef.self, forKey: .searchHotKey) ?? d.searchHotKey
+        launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
+        hideDesktopIcons = try c.decodeIfPresent(Bool.self, forKey: .hideDesktopIcons) ?? d.hideDesktopIcons
+        shelfPaths = try c.decodeIfPresent([String].self, forKey: .shelfPaths) ?? d.shelfPaths
+        firstRunDone = try c.decodeIfPresent(Bool.self, forKey: .firstRunDone) ?? d.firstRunDone
+    }
+}
+
+extension Notification.Name {
+    /// Posted (main thread) after `ConfigStore.shared.settings` changes. `object` is nil.
+    static let rihtimSettingsChanged = Notification.Name("RihtimSettingsChanged")
+}

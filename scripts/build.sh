@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Rıhtım — release build → $OUT/Rihtim.app (default build/, ad-hoc signed).
+# OUT=build-B scripts/build.sh  → separate output dir (parallel work).
+# ARCHS="arm64" scripts/build.sh → faster single-arch dev build.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+# On this Mac's Command Line Tools the default SDK is newer than the compiler; pin a matching one if present.
+PINNED_SDK="/Library/Developer/CommandLineTools/SDKs/MacOSX15.5.sdk"
+if [[ -z "${SDKROOT:-}" && -d "$PINNED_SDK" ]]; then export SDKROOT="$PINNED_SDK"; fi
+
+VERSION="1.0"
+BUILD_NUMBER="1"
+OUT="$ROOT/${OUT:-build}"
+ARCHS="${ARCHS:-arm64 x86_64}"
+APP="$OUT/Rihtim.app"
+
+mkdir -p "$OUT"
+SOURCES=()
+while IFS= read -r f; do SOURCES+=("$f"); done < <(find "$ROOT/Sources/Rihtim" -name '*.swift' | sort)
+BINS=()
+for arch in $ARCHS; do
+    echo "▸ swiftc ($arch)"
+    swiftc -O -swift-version 5 -module-name Rihtim -target "$arch-apple-macos14.0" \
+        "${SOURCES[@]}" -o "$OUT/Rihtim-$arch"
+    BINS+=("$OUT/Rihtim-$arch")
+done
+BIN="$OUT/Rihtim"
+lipo -create "${BINS[@]}" -output "$BIN"
+rm -f "${BINS[@]}"
+
+echo "▸ Paket: $APP"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN" "$APP/Contents/MacOS/Rihtim"
+
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.rihtim.app</string>
+    <key>CFBundleName</key>
+    <string>Rihtim</string>
+    <key>CFBundleDisplayName</key>
+    <string>Rıhtım</string>
+    <key>CFBundleExecutable</key>
+    <string>Rihtim</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleShortVersionString</key>
+    <string>${VERSION}</string>
+    <key>CFBundleVersion</key>
+    <string>${BUILD_NUMBER}</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>tr</string>
+    <key>CFBundleLocalizations</key>
+    <array><string>tr</string><string>en</string></array>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.productivity</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>Rıhtım, masaüstündeki klasörleri dock'ta göstermek için masaüstüne erişir. Dosyalar bu Mac'ten çıkmaz.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>Rıhtım, dock'a eklediğin Belgeler klasörlerini göstermek için erişir. Dosyalar bu Mac'ten çıkmaz.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>Rıhtım, dock'a eklediğin İndirilenler klasörünü göstermek için erişir. Dosyalar bu Mac'ten çıkmaz.</string>
+    <key>NSHumanReadableCopyright</key>
+    <string>Rıhtım · MIT</string>
+</dict>
+</plist>
+PLIST
+plutil -lint "$APP/Contents/Info.plist" >/dev/null
+
+echo "▸ Simge"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+if "$BIN" --render-icon "$TMP/icon-1024.png" >/dev/null 2>&1 && [[ -f "$TMP/icon-1024.png" ]]; then
+    ICONSET="$TMP/AppIcon.iconset"
+    mkdir -p "$ICONSET"
+    for size in 16 32 128 256 512; do
+        double=$((size * 2))
+        sips -z "$size" "$size" "$TMP/icon-1024.png" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
+        sips -z "$double" "$double" "$TMP/icon-1024.png" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
+else
+    echo "  (simge henüz yok, atlandı)"
+fi
+
+echo "▸ İmza (ad-hoc)"
+codesign --force --deep -s - "$APP"
+codesign --verify --deep "$APP"
+
+echo "✓ Hazır: $APP"
