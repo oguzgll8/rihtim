@@ -155,6 +155,9 @@ final class DockItemCell: NSView {
     var itemID: UUID? { item?.id }
     var isSeparator: Bool { kind == .item(.separator) }
     var isDivider: Bool { kind.isDivider }
+    /// false: the open-apps section follows a separator, which already draws the line.
+    var showsDividerLine = true { didSet { lineLayer.isHidden = !(kind.isDivider && showsDividerLine) } }
+    var debugLine: String { "line=\(NSStringFromRect(lineLayer.frame)) hidden=\(lineLayer.isHidden) frame=\(NSStringFromRect(frame)) alpha=\(alphaValue)" }
     var isLabelTruncated: Bool {
         !label.isHidden && label.intrinsicContentSize.width > label.frame.width + 0.5
     }

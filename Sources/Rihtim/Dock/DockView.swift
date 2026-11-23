@@ -189,6 +189,9 @@ final class DockView: NSView, NSDraggingSource {
         for c in old.values { c.teardownWidget(); c.removeFromSuperview() }
         for c in oldRunning.values { c.removeFromSuperview() }
         cells = next
+        for (i, c) in cells.enumerated() where c.kind == .item(.runningApps) {
+            c.showsDividerLine = !(i > 0 && cells[i - 1].kind == .item(.separator))
+        }
         runningPIDs = hasRunningSection ? apps.map(\.processIdentifier) : []
         hoverIndex = nil
         reparentCells()
@@ -268,6 +271,7 @@ final class DockView: NSView, NSDraggingSource {
             if let b = c.badgeText { line += " badge=\(b)" }
             if let w = c.widget { line += " " + ((w as? DockDebugWidget)?.debugInfo ?? "widget(\(type(of: w)))") }
             else if c.kind == .item(.widget) { line += " widget=fallback-tile" }
+            if c.isDivider { line += " " + c.debugLine }
             if c.kind == .item(.group) { line += " children=\(c.item?.children?.count ?? 0)" }
             return line
         }.joined(separator: "\n")

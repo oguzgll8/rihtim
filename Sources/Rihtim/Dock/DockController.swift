@@ -651,7 +651,7 @@ final class DockController {
                 ShelfController.shared.close()
             } else {
                 if FolderPreviewController.shared.isOpen { FolderPreviewController.shared.close() }
-                ShelfController.shared.show(anchor: view.iconRectOnScreen(cell), edge: def.edge, screen: s)
+                ShelfController.shared.show(anchor: panelAnchor(cell), edge: def.edge, screen: s)
             }
         case .item(.folder):
             guard let item = cell.item else { return }
@@ -661,7 +661,7 @@ final class DockController {
                 fp.close()
             } else {
                 if ShelfController.shared.isOpen { ShelfController.shared.close() }
-                fp.show(item: item, anchor: view.iconRectOnScreen(cell), edge: def.edge, screen: s)
+                fp.show(item: item, anchor: panelAnchor(cell), edge: def.edge, screen: s)
             }
         case .item(.app), .item(.file):
             guard let item = cell.item else { return }
@@ -672,12 +672,12 @@ final class DockController {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.view.updateRunning() }
         case .item(.widget):
             closePanels(except: nil)
-            if let w = cell.widget { w.click(anchor: view.iconRectOnScreen(cell), edge: def.edge, screen: s) }
+            if let w = cell.widget { w.click(anchor: panelAnchor(cell), edge: def.edge, screen: s) }
             else { cell.bounce() }   // placeholder tile: the widget isn't available in this build
         case .item(.group):
             guard let item = cell.item else { return }
             closePanels(except: .group)
-            GroupPanelController.shared.toggle(item: item, anchor: view.iconRectOnScreen(cell), edge: def.edge, screen: s)
+            GroupPanelController.shared.toggle(item: item, anchor: panelAnchor(cell), edge: def.edge, screen: s)
         case .item(.runningApps):
             break   // the section's divider
         case .running:
@@ -687,6 +687,15 @@ final class DockController {
             else { if app.isHidden { app.unhide() }; app.activate() }
         }
         DispatchQueue.main.async { [weak self] in self?.reconcile() }
+    }
+
+    /// Where panels opened from `cell` attach: the icon, plus its label on a top dock (the label sits
+    /// between the icon and the panel there).
+    private func panelAnchor(_ cell: DockItemCell) -> NSRect {
+        let icon = view.iconRectOnScreen(cell)
+        guard def.edge == .top, let w = view.window else { return icon }
+        let f = w.convertToScreen(cell.convert(cell.bounds, to: nil))
+        return NSRect(x: icon.minX, y: f.minY, width: icon.width, height: icon.maxY - f.minY)
     }
 
     private enum PanelKind { case group }
