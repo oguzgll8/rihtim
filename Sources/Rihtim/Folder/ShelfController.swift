@@ -14,6 +14,7 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
     private let titleLabel = NSTextField(labelWithString: "")
     private let countLabel = NSTextField(labelWithString: "")
     private let clearButton = NSButton()
+    private let shareButton = NSButton()
     private let trayIcon = NSImageView()
     private var holding = false
     private var shown = false
@@ -107,6 +108,7 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
         let missing = entries.filter(\.missing).count
         countLabel.stringValue = Formatters.itemCount(n) + (missing > 0 ? " · " + L("\(missing) bulunamadı", "\(missing) missing") : "")
         clearButton.isEnabled = n > 0
+        shareButton.isEnabled = n > missing
     }
 
     private func layoutPanel() {
@@ -128,6 +130,7 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
         clearButton.toolTip = L("Yalnızca raftaki bağlantıları kaldırır; dosyalar yerinde kalır.",
                                 "Only forgets the shelf's references; the files stay where they are.")
         grid.emptyText = L("Raf boş — dosyaları buraya sürükle", "The shelf is empty — drag files here")
+        shareButton.toolTip = L("Paylaş (seçilenleri ya da hepsini)", "Share (selected items or all)")
     }
 
     private func buildUI() {
@@ -156,7 +159,15 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
         clearButton.toolTip = L("Yalnızca raftaki bağlantıları kaldırır; dosyalar yerinde kalır.",
                                 "Only forgets the shelf's references; the files stay where they are.")
 
-        let header = NSStackView(views: [trayIcon, titles, NSView(), clearButton])
+        shareButton.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: L("Paylaş", "Share"))
+        shareButton.bezelStyle = .push
+        shareButton.controlSize = .small
+        shareButton.imagePosition = .imageOnly
+        shareButton.target = self
+        shareButton.action = #selector(shareFromButton)
+        shareButton.toolTip = L("Paylaş (seçilenleri ya da hepsini)", "Share (selected items or all)")
+
+        let header = NSStackView(views: [trayIcon, titles, NSView(), shareButton, clearButton])
         header.orientation = .horizontal
         header.spacing = 8
         header.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 12)
@@ -205,13 +216,18 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
     func grid(_ grid: FileGridView, menuFor entries: [FileEntry]) -> NSMenu? {
         guard !entries.isEmpty else {
             let m = NSMenu()
+            let all = grid.entries.filter { !$0.missing }.map(\.url)
+            shareMenuItems(for: all, allItems: true).forEach(m.addItem)
+            m.addItem(.separator())
             let clear = ClosureMenuItem(L("Rafı temizle", "Clear Shelf")) { [weak self] in self?.clearAll() }
             clear.isEnabled = count > 0
             m.addItem(clear)
             return m
         }
         let remove = ClosureMenuItem(L("Raftan kaldır", "Remove from Shelf")) { [weak self] in self?.remove(entries.map(\.url)) }
-        return FileContextMenu.make(for: entries, target: self, extra: [remove], includeTrash: false)
+        let urls = entries.filter { !$0.missing }.map(\.url)
+        return FileContextMenu.make(for: entries, target: self, extra: shareMenuItems(for: urls, allItems: false) + [remove],
+                                    includeTrash: false)
     }
 
     func grid(_ grid: FileGridView, operationFor urls: [URL], onto: FileEntry?, copy: Bool) -> NSDragOperation {
@@ -234,6 +250,51 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
         // Moved away by the destination (e.g. Finder on the same volume) → forget it.
         let gone = entries.filter { !FileOps.exists($0.url) }.map(\.url)
         if !gone.isEmpty { remove(gone) }
+    }
+}
+
+// MARK: - Sharing
+
+extension ShelfController: NSSharingServicePickerDelegate {
+    /// Selected items, or every item when nothing is selected (missing files are skipped).
+    private var shareURLs: [URL] {
+        let sel = grid.selectedEntries.filter { !$0.missing }
+        return (sel.isEmpty ? grid.entries.filter { !$0.missing } : sel).map(\.url)
+    }
+
+    @objc private func shareFromButton() { showSharePicker(shareURLs) }
+
+    func showSharePicker(_ urls: [URL]) {
+        guard !urls.isEmpty else { NSSound.beep(); return }
+        let picker = NSSharingServicePicker(items: urls)
+        picker.delegate = self
+        picker.show(relativeTo: shareButton.bounds, of: shareButton, preferredEdge: .minY)
+    }
+
+    func sendViaAirDrop(_ urls: [URL]) {
+        guard let airDrop = NSSharingService(named: .sendViaAirDrop), airDrop.canPerform(withItems: urls) else { NSSound.beep(); return }
+        airDrop.perform(withItems: urls)
+        close() // the AirDrop window takes over
+    }
+
+    /// "Paylaş…" and "AirDrop ile gönder" for a context menu.
+    func shareMenuItems(for urls: [URL], allItems: Bool) -> [NSMenuItem] {
+        let share = ClosureMenuItem(allItems ? L("Tümünü paylaş…", "Share All…") : L("Paylaş…", "Share…"), symbol: "square.and.arrow.up") { [weak self] in
+            // After the context menu closes, so the picker can anchor to the header button.
+            DispatchQueue.main.async { self?.showSharePicker(urls) }
+        }
+        share.isEnabled = !urls.isEmpty
+        let canAirDrop = !urls.isEmpty && (NSSharingService(named: .sendViaAirDrop)?.canPerform(withItems: urls) ?? false)
+        let icon = NSSharingService(named: .sendViaAirDrop)?.image.copy() as? NSImage
+        icon?.size = NSSize(width: 16, height: 16)
+        let airDrop = ClosureMenuItem(allItems ? L("Tümünü AirDrop ile gönder", "Send All via AirDrop") : L("AirDrop ile gönder", "Send via AirDrop"),
+                                      image: icon) { [weak self] in self?.sendViaAirDrop(urls) }
+        airDrop.isEnabled = canAirDrop
+        return [share, airDrop]
+    }
+
+    func sharingServicePicker(_ picker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+        if service != nil { close() }
     }
 }
 

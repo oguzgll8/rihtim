@@ -26,15 +26,35 @@ struct GeneralSettingsView: View {
                     .frame(maxWidth: .infinity)
             }
 
-            Section(L("Dock", "Dock")) {
-                Picker(L("Yerleşim", "Layout"), selection: Binding(
-                    get: { _ = m.settings.docks; return EdgePreset.current ?? .left },
-                    set: { $0.apply() })) {
-                    ForEach(EdgePreset.allCases, id: \.self) { Text($0.title).tag($0) }
+            Section {
+                LabeledContent(L("Yerleşim", "Layout")) {
+                    EdgeLayoutPicker(enabled: Set(m.settings.docks.filter(\.enabled).map(\.edge)))
                 }
-                .pickerStyle(.segmented)
+            } header: {
+                Text(L("Dock", "Dock"))
+            } footer: {
+                Text(L("Birden fazla kenar seçebilirsin; dock'u olmayan kenara boş bir dock eklenir. En az bir kenar açık kalır.",
+                       "Pick one or more edges; an edge without a dock gets an empty one. At least one edge stays on."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            Section {
                 Toggle(L("Etiketleri göster", "Show labels"), isOn: m.bind(\.showLabels))
                 Toggle(L("Büyütme", "Magnification"), isOn: m.bind(\.magnification))
+                Toggle(isOn: m.bind(\.showBadges)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L("Uygulama rozetleri (deneysel)", "App badges (experimental)"))
+                        Text(L("Okunmamış sayısı gibi küçük işaretler. İzin istemez; her uygulamada çalışmayabilir.",
+                               "Small counts like unread messages. No permission needed; may not work for every app."))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Picker(L("Hareket hızı", "Animation speed"), selection: m.bind(\.motionSpeed)) {
+                    Text(L("Hızlı", "Fast")).tag(MotionSpeed.fast)
+                    Text(L("Standart", "Standard")).tag(MotionSpeed.standard)
+                    Text(L("Yavaş", "Slow")).tag(MotionSpeed.slow)
+                }
+                .pickerStyle(.segmented)
                 SecondsSlider(title: L("Açılma gecikmesi", "Reveal delay"), value: m.bind(\.revealDelay), range: 0...1)
                 SecondsSlider(title: L("Kapanma gecikmesi", "Hide delay"), value: m.bind(\.hideDelay), range: 0...3)
             }
@@ -50,11 +70,20 @@ struct GeneralSettingsView: View {
                     Spacer()
                     HotKeyRecorder(hotKey: m.bindHotKey(\.searchHotKey, other: \.toggleHotKey))
                 }
+                Picker(L("Kısayolla açılan dock saklansın", "Hide a dock opened by shortcut"), selection: Binding(
+                    get: { Self.autoHideChoices.min { abs($0 - m.settings.hotKeyAutoHideAfter) < abs($1 - m.settings.hotKeyAutoHideAfter) } ?? 4 },
+                    set: { v in ConfigStore.shared.update { $0.hotKeyAutoHideAfter = v } })) {
+                    Text(L("Kapalı", "Never")).tag(0.0)
+                    ForEach(Self.autoHideChoices.dropFirst(), id: \.self) { v in
+                        Text(L("\(Int(v)) sn sonra", "After \(Int(v)) s")).tag(v)
+                    }
+                }
             } header: {
                 Text(L("Kısayollar", "Shortcuts"))
             } footer: {
-                Text(L("Kutuya tıkla, sonra tuş birleşimine bas (⌘, ⌥ veya ⌃ ile). Esc vazgeçer.",
-                       "Click the box, then press a combination (with ⌘, ⌥ or ⌃). Esc cancels."))
+                Text(L("Kutuya tıkla, sonra tuş birleşimine bas (⌘, ⌥ veya ⌃ ile). Esc vazgeçer. Kısayolla açtığın dock'a fareyle uğramazsan seçtiğin süre sonunda kendiliğinden saklanır.",
+                       "Click the box, then press a combination (with ⌘, ⌥ or ⌃). Esc cancels. A dock you open with the shortcut hides by itself after the chosen time if the pointer never visits it."))
+                    .fixedSize(horizontal: false, vertical: true)
                     .font(.caption).foregroundStyle(.secondary)
             }
 
@@ -76,9 +105,81 @@ struct GeneralSettingsView: View {
                     }
                 }
             }
+
+            Section {
+                HStack(spacing: 10) {
+                    Image(systemName: "externaldrive.badge.checkmark")
+                        .font(.system(size: 20))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(L("Ayar yedeği", "Settings backup"))
+                        Text(L("Dock'ların, eklentilerin ve görünümün tek dosyada. Başka bir Mac'e taşı ya da saklayıp sonra geri yükle.",
+                               "Your docks, widgets and look in one file. Move it to another Mac, or keep it and restore later."))
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                HStack {
+                    Spacer()
+                    Button(L("Ayarları içe aktar…", "Import Settings…")) {
+                        SettingsBackup.importWithPanel(window: SettingsWindowController.shared.settingsWindow)
+                    }
+                    Button(L("Ayarları dışa aktar…", "Export Settings…")) {
+                        SettingsBackup.exportWithPanel(window: SettingsWindowController.shared.settingsWindow)
+                    }
+                }
+            } footer: {
+                Text(L("İçe aktarmadan önce şu anki ayarların otomatik olarak yedeklenir.",
+                       "Before importing, your current settings are backed up automatically."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .frame(width: 600, height: 660)
+    }
+
+    static let autoHideChoices: [Double] = [0, 2, 4, 8]
+}
+
+/// Sol / Sağ / Üst / Alt as checkable screen glyphs. The last enabled edge can't be turned off.
+struct EdgeLayoutPicker: View {
+    let enabled: Set<DockEdge>
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach([DockEdge.left, .right, .top, .bottom], id: \.self) { e in
+                let on = enabled.contains(e)
+                let locked = on && enabled.count == 1
+                Button { EdgeLayout.set(e, on: !on) } label: {
+                    VStack(spacing: 4) {
+                        ZStack(alignment: .topTrailing) {
+                            EdgeGlyph(edge: e, selected: on)
+                                .frame(width: 44, height: 30)
+                                .padding(5)
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 13, weight: .semibold))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(on ? Color.white : Color.secondary.opacity(0.6),
+                                                 on ? Color.accentColor : Color.clear)
+                                .background(Circle().fill(Color(nsColor: .controlBackgroundColor)).padding(1))
+                        }
+                        Text(EdgeLayout.title(e))
+                            .font(.caption)
+                            .foregroundStyle(on ? Color.primary : .secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(locked)
+                .opacity(locked ? 0.85 : 1)
+                .help(locked ? L("En az bir kenar açık kalmalı.", "At least one edge must stay on.")
+                             : (on ? L("\(EdgeLayout.title(e)) kenardaki dock'u kapat", "Turn off the \(EdgeLayout.title(e).lowercased()) dock")
+                                   : L("\(EdgeLayout.title(e)) kenara dock aç", "Turn on a dock on the \(EdgeLayout.title(e).lowercased()) edge")))
+                .accessibilityLabel(EdgeLayout.title(e))
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
     }
 }
 

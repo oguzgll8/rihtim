@@ -106,17 +106,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         let layout = NSMenuItem(title: L("Yerleşim", "Layout"), action: nil, keyEquivalent: "")
         layout.image = symbol("rectangle.split.3x1")
-        let sub = NSMenu()
-        let current = EdgePreset.current
-        for p in EdgePreset.allCases {
-            let mi = NSMenuItem(title: p.title, action: #selector(applyPreset(_:)), keyEquivalent: "")
-            mi.target = self
-            mi.representedObject = p.rawValue
-            mi.state = p == current ? .on : .off
-            sub.addItem(mi)
-        }
-        layout.submenu = sub
+        layout.submenu = Self.layoutMenu(target: self, action: #selector(toggleEdge(_:)))
         menu.addItem(layout)
+        let widgets = NSMenuItem(title: L("Eklenti ekle", "Add Widget"), action: nil, keyEquivalent: "")
+        widgets.image = symbol("puzzlepiece.extension")
+        widgets.submenu = widgetMenu()
+        menu.addItem(widgets)
         add(L("Rıhtım klasörünü aç", "Open Rıhtım Folder"), #selector(openStore)).image = symbol("folder")
         let newDock = add(L("Yeni dock…", "New Dock…"), #selector(newDock))
         newDock.image = symbol("plus.rectangle.on.rectangle")
@@ -157,10 +152,84 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         SettingsWindowController.shared.show(tab: .docks, selectDock: id)
     }
 
-    @objc private func applyPreset(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let p = EdgePreset(rawValue: raw) else { return }
-        p.apply()
+    /// Sol / Sağ / Üst / Alt with checkmarks; several can be on. The last one on is disabled.
+    static func layoutMenu(target: AnyObject, action: Selector) -> NSMenu {
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        let on = EdgeLayout.enabledEdges
+        for e in [DockEdge.left, .right, .top, .bottom] {
+            let mi = NSMenuItem(title: EdgeLayout.title(e), action: action, keyEquivalent: "")
+            mi.target = target
+            mi.representedObject = e.rawValue
+            mi.state = on.contains(e) ? .on : .off
+            if on == [e] {
+                mi.isEnabled = false
+                mi.toolTip = L("En az bir kenar açık kalmalı.", "At least one edge must stay on.")
+            }
+            sub.addItem(mi)
+        }
+        return sub
     }
+
+    @objc private func toggleEdge(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let e = DockEdge(rawValue: raw) else { return }
+        EdgeLayout.toggle(e)
+    }
+
+    /// Every library entry; adds to the first enabled dock.
+    private func widgetMenu() -> NSMenu {
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        let target = ConfigStore.shared.settings.docks.first { $0.enabled }
+        if let target, ConfigStore.shared.settings.docks.filter(\.enabled).count > 1 {
+            let header = NSMenuItem(title: L("“\(target.name)” dock'una eklenir", "Adds to the “\(target.name)” dock"), action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            sub.addItem(header)
+            sub.addItem(.separator())
+        }
+        for e in LibraryEntry.widgets + [nil] + LibraryEntry.apps {
+            guard let e else { sub.addItem(.separator()); continue }
+            let needsMore = e.needsInput || e == .group
+            let mi = NSMenuItem(title: e.title + (needsMore ? "…" : ""), action: #selector(addLibraryEntry(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = e.id
+            mi.image = e.menuImage()
+            mi.toolTip = e.blurb
+            if e == .runningApps, let target, WidgetActions.hasRunningApps(target.id) {
+                mi.isEnabled = false
+                mi.state = .on
+            }
+            sub.addItem(mi)
+        }
+        sub.addItem(.separator())
+        let all = NSMenuItem(title: L("Tüm eklentiler…", "All Widgets…"), action: #selector(openWidgetLibrary), keyEquivalent: "")
+        all.target = self
+        sub.addItem(all)
+        return sub
+    }
+
+    @objc private func addLibraryEntry(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String,
+              let entry = (LibraryEntry.widgets + LibraryEntry.apps).first(where: { $0.id == id }) else { return }
+        let dockID = WidgetActions.defaultDockID()
+        switch entry {
+        case .group:
+            SettingsModel.shared.libraryDockID = dockID
+            SettingsWindowController.shared.show(tab: .widgets)
+            SettingsModel.shared.wantsGroupEditor = true
+        case .runningApps:
+            WidgetActions.addRunningApps(to: dockID)
+        case .widget(let t):
+            if entry.needsInput {
+                guard let options = WidgetActions.promptOptions(for: t) else { return }
+                WidgetActions.addWidget(t, options: options, to: dockID)
+            } else {
+                WidgetActions.addWidget(t, to: dockID)
+            }
+        }
+    }
+
+    @objc private func openWidgetLibrary() { SettingsWindowController.shared.show(tab: .widgets) }
 
     @objc private func openStore() { DesktopTidy.openStoreInFinder() }
 }

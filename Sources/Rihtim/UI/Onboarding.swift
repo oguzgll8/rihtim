@@ -65,6 +65,13 @@ struct OnboardingView: View {
                     ShortcutHint(keys: HotKeyFormat.string(s.searchHotKey), text: L("Dosya ara", "Search files"))
                 }
                 HStack(spacing: 10) {
+                    Image(systemName: "puzzlepiece.extension")
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 58)
+                    Text(L("Müzik, saat, hava durumu gibi eklentiler: Ayarlar › Eklentiler.",
+                           "Widgets like music, clock and weather: Settings › Widgets."))
+                }
+                HStack(spacing: 10) {
                     Image(nsImage: StatusMenu.templateIcon())
                         .renderingMode(.template)
                         .foregroundStyle(.secondary)
