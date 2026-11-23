@@ -111,6 +111,93 @@ enum DockIcons {
         }
     }()
 
+    /// App-style rounded tile with a white SF Symbol (shared by the shelf look and widget fallbacks).
+    static func tile(symbol name: String, top: NSColor, bottom: NSColor, symbolColor: NSColor = .white) -> NSImage {
+        NSImage(size: NSSize(width: 256, height: 256), flipped: false) { _ in
+            let body = NSRect(x: 26, y: 26, width: 204, height: 204)
+            let path = NSBezierPath(roundedRect: body, xRadius: 46, yRadius: 46)
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
+            shadow.shadowOffset = NSSize(width: 0, height: -4)
+            shadow.shadowBlurRadius = 8
+            shadow.set()
+            bottom.setFill()
+            path.fill()
+            NSGraphicsContext.restoreGraphicsState()
+            NSGradient(colors: [top, bottom])?.draw(in: path, angle: -90)
+            NSColor.white.withAlphaComponent(0.22).setStroke()
+            let rim = NSBezierPath(roundedRect: body.insetBy(dx: 1, dy: 1), xRadius: 45, yRadius: 45)
+            rim.lineWidth = 2
+            rim.stroke()
+            let cfg = NSImage.SymbolConfiguration(pointSize: 104, weight: .medium).applying(.init(paletteColors: [symbolColor]))
+            if let sym = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) {
+                let sz = sym.size
+                sym.draw(in: NSRect(x: body.midX - sz.width / 2, y: body.midY - sz.height / 2, width: sz.width, height: sz.height))
+            }
+            return true
+        }
+    }
+
+    private static var widgetTiles: [WidgetType: NSImage] = [:]
+
+    /// Placeholder look for a widget whose live view isn't available: the type's symbol on a tile.
+    static func widgetTile(_ type: WidgetType?) -> NSImage {
+        let t = type ?? .clock
+        if let i = widgetTiles[t] { return i }
+        func c(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> NSColor { NSColor(srgbRed: r / 255, green: g / 255, blue: b / 255, alpha: 1) }
+        let colors: (NSColor, NSColor)
+        switch t {
+        case .music: colors = (c(255, 98, 125), c(238, 36, 74))
+        case .clock: colors = (c(72, 72, 76), c(28, 28, 30))
+        case .date, .calendar: colors = (c(255, 112, 98), c(232, 54, 46))
+        case .battery: colors = (c(98, 220, 120), c(36, 170, 70))
+        case .cpu: colors = (c(120, 132, 255), c(78, 70, 220))
+        case .memory: colors = (c(190, 120, 255), c(132, 64, 214))
+        case .timer: colors = (c(255, 178, 64), c(240, 124, 20))
+        case .link: colors = (c(90, 190, 255), c(26, 120, 236))
+        case .weather: colors = (c(110, 196, 255), c(40, 128, 222))
+        }
+        let img = tile(symbol: t.symbol, top: colors.0, bottom: colors.1)
+        widgetTiles[t] = img
+        return img
+    }
+
+    /// Group icon: a frosted rounded tile with a 2×2 grid of the first four children's real icons.
+    static func group(_ children: [DockItem]) -> NSImage {
+        let icons: [NSImage] = children.prefix(4).map { child in
+            if let u = child.url, FileManager.default.fileExists(atPath: u.path) { return NSWorkspace.shared.icon(forFile: u.path) }
+            return child.icon
+        }
+        return NSImage(size: NSSize(width: 256, height: 256), flipped: false) { _ in
+            let body = NSRect(x: 22, y: 22, width: 212, height: 212)
+            let path = NSBezierPath(roundedRect: body, xRadius: 50, yRadius: 50)
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.22)
+            shadow.shadowOffset = NSSize(width: 0, height: -3)
+            shadow.shadowBlurRadius = 7
+            shadow.set()
+            NSColor(white: 0.62, alpha: 0.42).setFill()
+            path.fill()
+            NSGraphicsContext.restoreGraphicsState()
+            NSGradient(colors: [NSColor(white: 1, alpha: 0.30), NSColor(white: 1, alpha: 0.12)])?.draw(in: path, angle: -90)
+            NSColor.white.withAlphaComponent(0.38).setStroke()
+            let rim = NSBezierPath(roundedRect: body.insetBy(dx: 1, dy: 1), xRadius: 49, yRadius: 49)
+            rim.lineWidth = 2
+            rim.stroke()
+            let pad: CGFloat = 22, gap: CGFloat = 12
+            let side = (body.width - 2 * pad - gap) / 2
+            for (i, icon) in icons.enumerated() {
+                let col = CGFloat(i % 2), row = CGFloat(i / 2)
+                let r = NSRect(x: body.minX + pad + col * (side + gap), y: body.maxY - pad - side - row * (side + gap),
+                               width: side, height: side)
+                icon.draw(in: r.insetBy(dx: -4, dy: -4), from: .zero, operation: .sourceOver, fraction: 1)
+            }
+            return true
+        }
+    }
+
     static func symbol(_ name: String, size: CGFloat, weight: NSFont.Weight = .medium) -> NSImage? {
         NSImage(systemSymbolName: name, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: size, weight: weight))
@@ -208,5 +295,52 @@ enum DockItemKinds {
         if v?.isApplication == true || url.pathExtension.lowercased() == "app" { return .app }
         if v?.isDirectory == true && v?.isPackage != true { return .folder }
         return .file
+    }
+}
+
+/// Apps for the `.runningApps` section: regular (Dock-visible) apps, launch order, without Rıhtım.
+enum RunningApps {
+    static func regular() -> [NSRunningApplication] {
+        let me = getpid()
+        let myID = Bundle.main.bundleIdentifier
+        return NSWorkspace.shared.runningApplications.filter {
+            $0.activationPolicy == .regular && !$0.isTerminated && $0.processIdentifier != me &&
+                ($0.bundleIdentifier == nil || $0.bundleIdentifier != myID)
+        }
+    }
+
+    /// Running app for an `.app` bundle path, if any.
+    static func app(forBundlePath path: String) -> NSRunningApplication? {
+        NSWorkspace.shared.runningApplications.first { $0.bundleURL?.standardizedFileURL.path == path }
+    }
+
+    static func confirmForceQuit(_ app: NSRunningApplication) {
+        let name = app.localizedName ?? "?"
+        let a = NSAlert()
+        a.alertStyle = .warning
+        a.messageText = L("“\(name)” zorla kapatılsın mı?", "Force quit “\(name)”?")
+        a.informativeText = L("Kaydedilmemiş değişiklikler kaybolabilir.", "You will lose any unsaved changes.")
+        a.addButton(withTitle: L("Zorla çık", "Force Quit"))
+        a.addButton(withTitle: L("Vazgeç", "Cancel"))
+        NSApp.activate()
+        if a.runModal() == .alertFirstButtonReturn { app.forceTerminate() }
+    }
+
+    /// Gizle/Göster + Çık (⌥: Zorla çık…) entries for a running app.
+    static func menuItems(for app: NSRunningApplication) -> [NSMenuItem] {
+        var out: [NSMenuItem] = []
+        if app.isHidden {
+            out.append(DockMenuItem(L("Göster", "Show")) { app.unhide() })
+        } else {
+            out.append(DockMenuItem(L("Gizle", "Hide")) { app.hide() })
+        }
+        let quit = DockMenuItem(L("Çık", "Quit")) { app.terminate() }
+        quit.keyEquivalentModifierMask = []
+        let force = DockMenuItem(L("Zorla çık…", "Force Quit…")) { RunningApps.confirmForceQuit(app) }
+        force.keyEquivalentModifierMask = [.option]
+        force.isAlternate = true
+        out.append(quit)
+        out.append(force)
+        return out
     }
 }

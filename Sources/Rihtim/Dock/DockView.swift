@@ -32,6 +32,13 @@ final class DockView: NSView, NSDraggingSource {
     private var externalDragHold = false
     private var trackingArea: NSTrackingArea?
 
+    /// settings.motionSpeed.factor (set by the controller).
+    var motionFactor: CGFloat = 1
+    private var items: [DockItem] = []
+    /// PIDs shown in the open-apps section, in order.
+    private var runningPIDs: [pid_t] = []
+    private var widgetsActive = false
+
     init(metrics: DockMetrics) {
         self.metrics = metrics
         self.bgView = Theme.makeDockBackground()
@@ -114,13 +121,44 @@ final class DockView: NSView, NSDraggingSource {
     func setItems(_ items: [DockItem], metrics newMetrics: DockMetrics) {
         let metricsChanged = newMetrics != metrics
         metrics = newMetrics
+        self.items = items
+        rebuildCells(running: runningSection(for: items))
+        if metricsChanged { focus = nil }
+    }
+
+    var hasRunningSection: Bool { items.contains { $0.kind == .runningApps } }
+
+    /// Apps for the open-apps section: running regular apps not already pinned as an app item here.
+    private func runningSection(for items: [DockItem]) -> [NSRunningApplication] {
+        guard items.contains(where: { $0.kind == .runningApps }) else { return [] }
+        let pinned = Set(items.filter { $0.kind == .app }.compactMap { $0.url?.standardizedFileURL.path })
+        return RunningApps.regular().filter { app in
+            guard let p = app.bundleURL?.standardizedFileURL.path else { return true }
+            return !pinned.contains(p)
+        }
+    }
+
+    /// Re-reads the open apps. Returns true when the cells changed (the caller re-lays out).
+    @discardableResult
+    func refreshRunningApps() -> Bool {
+        guard hasRunningSection else { return false }
+        let apps = runningSection(for: items)
+        guard apps.map(\.processIdentifier) != runningPIDs else { return false }
+        rebuildCells(running: apps)
+        return true
+    }
+
+    private func rebuildCells(running apps: [NSRunningApplication]) {
         var old: [UUID: DockItemCell] = [:]
+        var oldRunning: [pid_t: DockItemCell] = [:]
         var search: DockItemCell?
         for c in cells {
             c.hovered = false
             c.pressed = false
             c.dropTarget = false
-            if let id = c.itemID { old[id] = c } else if c.kind == .search { search = c }
+            if let id = c.itemID { old[id] = c }
+            else if let app = c.runningApp { oldRunning[app.processIdentifier] = c }
+            else if c.kind == .search { search = c }
         }
         var next: [DockItemCell] = []
         let s = search ?? DockItemCell(kind: .search, item: nil, metrics: metrics)
@@ -132,15 +170,58 @@ final class DockView: NSView, NSDraggingSource {
                 if c.item != item { c.update(item: item) }
                 next.append(c)
             } else {
-                next.append(DockItemCell(kind: .item(item.kind), item: item, metrics: metrics))
+                let c = DockItemCell(kind: .item(item.kind), item: item, metrics: metrics)
+                c.onWidgetChange = { [weak self] in self?.controller?.widgetChanged() }
+                c.setWidgetActive(widgetsActive)
+                next.append(c)
+            }
+            if item.kind == .runningApps {
+                for app in apps {
+                    if let c = oldRunning.removeValue(forKey: app.processIdentifier) {
+                        c.update(metrics: metrics)
+                        next.append(c)
+                    } else {
+                        next.append(DockItemCell(runningApp: app, metrics: metrics))
+                    }
+                }
             }
         }
-        for c in old.values { c.removeFromSuperview() }
+        for c in old.values { c.teardownWidget(); c.removeFromSuperview() }
+        for c in oldRunning.values { c.removeFromSuperview() }
         cells = next
-        if metricsChanged { focus = nil }
+        runningPIDs = hasRunningSection ? apps.map(\.processIdentifier) : []
         hoverIndex = nil
         reparentCells()
         updateBadges()
+        controller.map { applyAppBadges(DockBadgeMonitor.shared.labels(enabled: $0.badgesEnabled)) }
+    }
+
+    // MARK: Widgets
+
+    /// setActive(true) while the dock is on screen.
+    func setWidgetsActive(_ on: Bool) {
+        widgetsActive = on
+        for c in cells { c.setWidgetActive(on) }
+    }
+
+    func teardownWidgets() {
+        for c in cells { c.setWidgetActive(false); c.teardownWidget() }
+    }
+
+    // MARK: Badges
+
+    /// Bundle ids of running app items / open-apps cells (for the badge poller).
+    func badgeBundleIDs() -> [String] {
+        cells.compactMap { c -> String? in
+            guard let id = c.bundleID else { return nil }
+            return c.kind == .running || (c.kind == .item(.app) && c.running) ? id : nil
+        }
+    }
+
+    func applyAppBadges(_ labels: [String: String]) {
+        for c in cells where c.kind == .running || c.kind == .item(.app) {
+            c.appBadge = c.bundleID.flatMap { labels[$0] }
+        }
     }
 
     func apply(geometry g: DockGeometry, position p: CGFloat, animated: Bool = false) {
@@ -179,6 +260,19 @@ final class DockView: NSView, NSDraggingSource {
         }
     }
 
+    func debugLayout() -> String {
+        cells.enumerated().map { i, c in
+            let f = window.map { $0.convertToScreen(c.convert(c.iconRect, to: nil)) } ?? .zero
+            var line = "  [\(i)] \(c.kind) “\(c.displayName)” icon=\(NSStringFromRect(f.integral)) size=\(Int(c.iconSize))"
+            if c.running { line += " running" }
+            if let b = c.badgeText { line += " badge=\(b)" }
+            if let w = c.widget { line += " " + ((w as? DockDebugWidget)?.debugInfo ?? "widget(\(type(of: w)))") }
+            else if c.kind == .item(.widget) { line += " widget=fallback-tile" }
+            if c.kind == .item(.group) { line += " children=\(c.item?.children?.count ?? 0)" }
+            return line
+        }.joined(separator: "\n")
+    }
+
     // MARK: Layout
 
     private var kinds: [DockCellKind] { cells.map(\.kind) }
@@ -191,13 +285,15 @@ final class DockView: NSView, NSDraggingSource {
         metrics.vertical ? g.alongMax - (p.y + g.panelFrame.minY) : (p.x + g.panelFrame.minX) - g.alongMin
     }
 
-    func relayout(animated: Bool, duration: CGFloat = 0.16) {
+    func relayout(animated: Bool, duration: CGFloat? = nil) {
         guard let g = geometry else { return }
+        let duration = duration ?? 0.2 * motionFactor
         let m = metrics
         let gap = gapCell.map { DockLayoutEngine.Gap(index: $0, length: m.itemAlong) }
         let L = DockLayoutEngine.layout(kinds: kinds, metrics: m, available: g.available, position: position,
                                         focus: overflow ? nil : focus, gap: gap, collapsed: dragSourceIndex)
         let bgLocal = g.bgFrame.offsetBy(dx: -g.panelFrame.minX, dy: -g.panelFrame.minY)
+        let appearing = Set(cells.indices.filter { cells[$0].frame == .zero })
 
         // Background along range.
         var bg = bgLocal
@@ -252,6 +348,7 @@ final class DockView: NSView, NSDraggingSource {
                     ? NSRect(x: bg.minX, y: bg.minY + DockMetrics.alongPad + (room - h) / 2, width: bg.width, height: h)
                     : NSRect(x: bg.maxX - DockMetrics.alongPad - room, y: bg.midY - h / 2, width: room, height: h)
             }
+            var frames: [NSRect] = []
             for (i, c) in cells.enumerated() {
                 let s = L.iconSizes[i]
                 let len = L.lengths[i]
@@ -261,17 +358,32 @@ final class DockView: NSView, NSDraggingSource {
                 case .left, .bottom: crossOrigin = crossMin + DockMetrics.crossPad
                 case .right, .top: crossOrigin = crossMax - DockMetrics.crossPad - cross
                 }
-                var f: NSRect
                 if overflow {
                     let u = L.starts[i] - L.bgStart
-                    f = m.vertical ? NSRect(x: crossOrigin, y: u, width: cross, height: len)   // docView is flipped
-                                   : NSRect(x: u, y: crossOrigin, width: len, height: cross)
+                    frames.append(m.vertical ? NSRect(x: crossOrigin, y: u, width: cross, height: len)   // docView is flipped
+                                             : NSRect(x: u, y: crossOrigin, width: len, height: cross))
                 } else {
                     let a = localAlong(L.starts[i], g), b = localAlong(L.starts[i] + len, g)
-                    f = m.vertical ? NSRect(x: crossOrigin, y: min(a, b), width: cross, height: len)
-                                   : NSRect(x: min(a, b), y: crossOrigin, width: len, height: cross)
+                    frames.append(m.vertical ? NSRect(x: crossOrigin, y: min(a, b), width: cross, height: len)
+                                             : NSRect(x: min(a, b), y: crossOrigin, width: len, height: cross))
                 }
-                c.place(frame: f, iconSize: s)
+            }
+            for (i, c) in cells.enumerated() {
+                if animated && appearing.contains(i) {
+                    // New cell (app launched, item added): appear in place instead of flying in from the corner.
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    NSAnimationContext.runAnimationGroup { inner in
+                        inner.duration = 0
+                        inner.allowsImplicitAnimation = false
+                        c.place(frame: frames[i], iconSize: L.iconSizes[i])
+                        c.alphaValue = 0
+                    }
+                    CATransaction.commit()
+                    c.animator().alphaValue = 1
+                    continue
+                }
+                c.place(frame: frames[i], iconSize: L.iconSizes[i])
                 c.alphaValue = i == dragSourceIndex ? 0 : 1
             }
         }
@@ -299,7 +411,7 @@ final class DockView: NSView, NSDraggingSource {
     // MARK: Hit testing helpers
 
     private func cellIndex(at p: NSPoint) -> Int? {
-        for (i, c) in cells.enumerated() where i != dragSourceIndex && !c.isSeparator {
+        for (i, c) in cells.enumerated() where i != dragSourceIndex && !c.isDivider {
             let r = c.superview.map { convert(c.frame, from: $0) } ?? c.frame
             if r.contains(p) { return i }
         }
@@ -344,7 +456,7 @@ final class DockView: NSView, NSDraggingSource {
         DockHoverBubble.shared.hide()
         if focus != nil {
             focus = nil
-            relayout(animated: animated, duration: 0.2)
+            relayout(animated: animated, duration: 0.2 * motionFactor)
         }
     }
 
@@ -356,7 +468,7 @@ final class DockView: NSView, NSDraggingSource {
             let f = uFromLocal(p, g)
             if focus != f {
                 focus = f
-                relayout(animated: animated, duration: 0.12)
+                relayout(animated: animated, duration: 0.12 * motionFactor)
             }
         }
         let idx = cellIndex(at: p)
@@ -423,7 +535,7 @@ final class DockView: NSView, NSDraggingSource {
         let p = convert(event.locationInWindow, from: nil)
         let idx = cellIndex(at: p) ?? cells.indices.first { i in
             let c = cells[i]; let r = c.superview.map { convert(c.frame, from: $0) } ?? c.frame
-            return c.isSeparator && r.contains(p)
+            return c.isDivider && r.contains(p)
         }
         clearHover(animated: false)
         controller?.showMenu(for: idx.map { cells[$0] }, event: event, in: self)
@@ -497,7 +609,7 @@ final class DockView: NSView, NSDraggingSource {
             let docP = docView.convert(p, from: self)
             u = (metrics.vertical ? docP.y : docP.x) + L.bgStart
         }
-        for i in cells.indices.dropFirst() where i != dragSourceIndex {
+        for i in cells.indices.dropFirst() where i != dragSourceIndex && cells[i].kind != .running {
             if L.starts[i] + L.lengths[i] / 2 > u { return i }
         }
         return cells.count
@@ -509,7 +621,7 @@ final class DockView: NSView, NSDraggingSource {
         let c = cells[i]
         guard c.exists else { return nil }
         switch c.kind {
-        case .item(.folder), .item(.shelf), .item(.app): break
+        case .item(.folder), .item(.shelf), .item(.app), .running: break
         default: return nil
         }
         let r = c.superview.map { convert(c.frame, from: $0) } ?? c.frame
@@ -562,7 +674,7 @@ final class DockView: NSView, NSDraggingSource {
         }
         if gap != gapCell {
             gapCell = gap
-            relayout(animated: true, duration: 0.15)
+            relayout(animated: true, duration: 0.15 * motionFactor)
         }
     }
 
@@ -577,7 +689,7 @@ final class DockView: NSView, NSDraggingSource {
         let insertion: Int = {
             let cellIdx = gapCell ?? insertionCell(at: p)
             var n = 0
-            for i in cells.indices.dropFirst() where i < cellIdx && i != dragSourceIndex { n += 1 }
+            for i in cells.indices.dropFirst() where i < cellIdx && i != dragSourceIndex && cells[i].itemID != nil { n += 1 }
             return n
         }()
         setDropState(gap: nil, target: nil)
@@ -589,6 +701,9 @@ final class DockView: NSView, NSDraggingSource {
             ok = controller?.moveItem(internalRef, toIndex: insertion) ?? false
         } else if let t = target, let item = cells[t].item {
             ok = controller?.drop(urls, onto: item, copy: NSEvent.modifierFlags.contains(.option)) ?? false
+        } else if let t = target, let app = cells[t].runningApp?.bundleURL, !urls.isEmpty {
+            FileOps.open(urls, withApplicationAt: app)
+            ok = true
         } else if !urls.isEmpty {
             ok = controller?.insert(urls, at: insertion) ?? false
         }

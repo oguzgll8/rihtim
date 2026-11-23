@@ -47,7 +47,8 @@ struct DockMetrics: Equatable {
     func baseAlong(_ kind: DockCellKind) -> CGFloat {
         switch kind {
         case .search: return DockMetrics.searchAlong
-        case .item(let k): return k == .separator ? DockMetrics.separatorAlong : itemAlong
+        case .running: return itemAlong
+        case .item(let k): return (k == .separator || k == .runningApps) ? DockMetrics.separatorAlong : itemAlong
         }
     }
 
@@ -62,11 +63,19 @@ struct DockMetrics: Equatable {
 enum DockCellKind: Equatable {
     case search
     case item(ItemKind)
+    /// One app of a `.runningApps` section (not an item of its own).
+    case running
 
     var magnifies: Bool {
-        if case .item(let k) = self { return k != .separator }
-        return false
+        switch self {
+        case .search: return false
+        case .running: return true
+        case .item(let k): return k != .separator && k != .runningApps
+        }
     }
+
+    /// Thin divider line (a separator, or the start of the open-apps section).
+    var isDivider: Bool { self == .item(.separator) || self == .item(.runningApps) }
 }
 
 /// One-dimensional result of a layout pass: where each cell starts along the dock
@@ -190,6 +199,12 @@ struct DockGeometry {
     var overflow: Bool
     var hotZone: NSRect
     var triggerFrame: NSRect
+    /// Smallest panel that still fits the background plus magnification (an existing larger panel
+    /// may be kept so content changes animate instead of jumping).
+    var minPanelFrame: NSRect
+    /// The edge is shared with the menu bar or the macOS Dock: no trigger window there (it would
+    /// swallow their clicks); a pointer watcher looks at the band instead while the dock is hidden.
+    var triggerUsesWatcher: Bool
 
     /// `u` (distance from the dock's start end) → along-axis screen coordinate.
     func screenAlong(_ u: CGFloat) -> CGFloat { metrics.vertical ? alongMax - u : alongMin + u }
@@ -221,8 +236,14 @@ struct DockGeometry {
         let tol: CGFloat = 4
         let hotExtra = m.magnify ? m.magnifyCrossExtra * 0.6 : 0
         let trigThick: CGFloat = 2
-        let tA0 = max(m.vertical ? sf.minY : sf.minX, a0 - 40)
-        let tA1 = min(m.vertical ? sf.maxY : sf.maxX, a1 + 40)
+        // Trigger span: the dock's span ± 40, kept inside the visible frame (not over the menu bar or
+        // the macOS Dock) and `cornerInset` away from every corner, so triggers of adjacent edges
+        // never overlap and hot corners keep working.
+        let cornerInset: CGFloat = 20
+        let lo = m.vertical ? max(vf.minY, sf.minY + cornerInset) : max(vf.minX, sf.minX + cornerInset)
+        let hi = m.vertical ? min(vf.maxY, sf.maxY - cornerInset) : min(vf.maxX, sf.maxX - cornerInset)
+        let tA0 = min(max(lo, a0 - 40), hi)
+        let tA1 = max(min(hi, a1 + 40), tA0)
         switch m.edge {
         case .left:
             bg = NSRect(x: vf.minX + gap, y: a0, width: t, height: a1 - a0)
@@ -249,7 +270,14 @@ struct DockGeometry {
             hot = NSRect(x: a0 - tol, y: hy, width: a1 - a0 + 2 * tol, height: sf.maxY + 2 - hy)
             trig = NSRect(x: tA0, y: sf.maxY - trigThick, width: tA1 - tA0, height: trigThick)
         }
+        // Minimal panel: background ± magnification growth along the dock, same cross extent.
+        let need = growth + 2
+        var minPanel = panel
+        if m.vertical { minPanel.origin.y = a0 - need; minPanel.size.height = a1 - a0 + 2 * need }
+        else { minPanel.origin.x = a0 - need; minPanel.size.width = a1 - a0 + 2 * need }
+        let watcher = m.edge == .top || m.edge == DockScreens.nativeDockEdge
         return DockGeometry(metrics: m, screenFrame: sf, visibleFrame: vf, alongMin: alongMin, alongMax: alongMax,
-                            panelFrame: panel.integral, bgFrame: bg, overflow: overflow, hotZone: hot, triggerFrame: trig)
+                            panelFrame: panel.integral, bgFrame: bg, overflow: overflow, hotZone: hot, triggerFrame: trig,
+                            minPanelFrame: minPanel, triggerUsesWatcher: watcher)
     }
 }

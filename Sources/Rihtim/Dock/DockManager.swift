@@ -13,6 +13,14 @@ final class DockManager {
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var screenFollowUp: DispatchWorkItem?
     private var fullscreenFollowUp: DispatchWorkItem?
+    private var visibilityCheckPending = false
+    private var appsWork: DispatchWorkItem?
+
+    /// Stage Manager is on (its strip lives on the left edge; the UI warns when a left dock is on).
+    /// Read-only look at com.apple.WindowManager, never written.
+    var stageManagerOn: Bool {
+        UserDefaults(suiteName: "com.apple.WindowManager")?.bool(forKey: "GloballyEnabled") ?? false
+    }
 
     /// Something outside the dock (folder grid, shelf, search…) wants docks to stay put.
     var isHeldGlobally: Bool {
@@ -34,7 +42,7 @@ final class DockManager {
         on(ws, NSWorkspace.didWakeNotification) { [weak self] in self?.wake() }
         on(ws, NSWorkspace.screensDidWakeNotification) { [weak self] in self?.wake() }
         on(ws, NSWorkspace.activeSpaceDidChangeNotification) { [weak self] in self?.spaceChanged() }
-        on(ws, NSWorkspace.didActivateApplicationNotification) { [weak self] in self?.checkFullscreen() }
+        on(ws, NSWorkspace.didActivateApplicationNotification) { [weak self] in self?.checkFullscreen(); self?.appsChanged() }
         on(ws, NSWorkspace.didLaunchApplicationNotification) { [weak self] in self?.appsChanged() }
         on(ws, NSWorkspace.didTerminateApplicationNotification) { [weak self] in self?.appsChanged() }
 
@@ -57,10 +65,36 @@ final class DockManager {
             if let c = controllers[def.id] {
                 c.update(def: def, settings: s)
             } else {
-                controllers[def.id] = DockController(def: def, settings: s)
+                let c = DockController(def: def, settings: s)
+                controllers[def.id] = c
             }
         }
         DockHotKeys.shared.apply(toggle: s.toggleHotKey, search: s.searchHotKey)
+        dockVisibilityChanged()
+    }
+
+    // MARK: Badges
+
+    /// A dock was shown or hidden: badges poll only while some dock is on screen.
+    func dockVisibilityChanged() {
+        guard !visibilityCheckPending else { return }
+        visibilityCheckPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.visibilityCheckPending = false
+            let on = ConfigStore.shared.settings.showBadges && self.controllers.values.contains { $0.isShown }
+            DockBadgeMonitor.shared.setActive(on)
+            if !ConfigStore.shared.settings.showBadges, !DockBadgeMonitor.shared.current.isEmpty { DockBadgeMonitor.shared.clear() }
+        }
+    }
+
+    /// Bundle ids of running apps in docks that are on screen.
+    func badgeCandidates() -> [String] {
+        controllers.values.filter(\.isShown).flatMap { $0.view.badgeBundleIDs() }
+    }
+
+    func applyBadges(_ labels: [String: String]) {
+        for c in controllers.values { c.view.applyAppBadges(c.badgesEnabled ? labels : [:]) }
     }
 
     /// Moves an item (possibly between docks) to `index` of `dockID`'s items (index counted without the item).
@@ -118,8 +152,12 @@ final class DockManager {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: w)
     }
 
+    /// Launch / quit / activation: coalesced (several notifications often arrive together).
     private func appsChanged() {
-        for c in controllers.values where c.isShown { c.view.updateRunning() }
+        appsWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.controllers.values.forEach { $0.runningAppsChanged() } }
+        appsWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: w)
     }
 
     // MARK: Public API
@@ -157,8 +195,10 @@ final class DockManager {
     }
 
     func debugReport() -> String {
-        let lines = controllers.values.map { $0.debugState() }
-        return "Rıhtım dock state: pinned=\(debugPinned) holds=\(holdCount) heldGlobally=\(isHeldGlobally) mouse=\(NSStringFromPoint(NSEvent.mouseLocation))\n  " +
+        let lines = controllers.values.sorted { $0.def.name < $1.def.name }.map { $0.debugState() }
+        return "Rıhtım dock state: pinned=\(debugPinned) holds=\(holdCount) heldGlobally=\(isHeldGlobally) mouse=\(NSStringFromPoint(NSEvent.mouseLocation)) " +
+            "stageManager=\(stageManagerOn) badgesPolling=\(DockBadgeMonitor.shared.isActive) badgePolls=\(DockBadgeMonitor.shared.polls) " +
+            "badges=\(DockBadgeMonitor.shared.current) \(GroupPanelController.shared.debugState)\n  " +
             lines.joined(separator: "\n  ")
     }
 }

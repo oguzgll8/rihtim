@@ -39,9 +39,9 @@ final class EdgeTriggerWindow: NSPanel {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 2, height: 2),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isFloatingPanel = true
-        // Above normal windows; on the top edge above the menu bar so a pointer pushed to the top reaches it.
-        let key: CGWindowLevelKey = edge == .top ? .statusWindow : .dockWindow
-        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(key)) + 1)
+        // Above normal windows, below the menu bar (the top edge uses a pointer watcher instead, so
+        // menu-bar clicks are never swallowed).
+        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
         isOpaque = false
         // Not fully transparent: the window server only routes mouse / drag events to painted pixels.
         backgroundColor = NSColor(white: 0.5, alpha: 0.012)
