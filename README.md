@@ -9,9 +9,17 @@ Mac için ücretsiz, açık kaynak ek dock. Masaüstündeki klasörlerini ekran�
 - **Klasörün içi:** klasöre tıkla, içi gerçek simgeler ve küçük önizlemelerle açılsın. İçinde ara, alt klasöre gir, boşlukla Hızlı Bakış, sürükle-bırak.
 - **Dosya ara (⌥⌘F):** dock'taki tüm klasörlerde yazdıkça bulur.
 - **Raf:** dosyaları geçici olarak bırak, sonra istediğin yere sürükle.
-- **Sol, sağ ya da ikisi birden:** menü çubuğundaki simgeden **Yerleşim** ile seç. Ayarlardan üst/alt kenar, başka ekran ve birden fazla dock da var. Monitör takıp çıkarınca ve uykudan sonra yerinde kalır.
+- **Dört kenar aynı anda:** menü çubuğundaki simgeden **Yerleşim** ile Sol, Sağ, Üst, Alt'ı istediğin kadar işaretle. Üst dock menü çubuğunun altında durur, menü tıklamalarını engellemez. Başka ekran ve birden fazla dock da var.
+- **Eklentiler (1.1):** Ayarlar › Eklentiler'den dock'a ekle:
+  - **Müzik:** Spotify, Müzik ya da tarayıcıda çalan şarkının kapağı; tıkla, büyük çalar açılsın (oynat/durdur, ileri/geri, ilerleme). Dock saklıyken kenarda küçük kapak görünür.
+  - **Saat, Tarih, Takvim** (sıradaki etkinlik + Zoom/Meet "Katıl"; Takvim izni bir kez, yalnız sen istersen), **Hava durumu** (yazdığın şehir, konum izni yok), **Pil, İşlemci, Bellek**, **Pomodoro**, **Web bağlantısı** (sitenin simgesiyle).
+- **Açık uygulamalar:** dock'ta çalışan uygulamalar canlı listelenir; sağ tıkla gizle/çık. Açık uygulamaların altında nokta, destekleyen uygulamalarda okunmamış rozeti (deneysel).
+- **Uygulama grubu:** birkaç uygulamayı tek simgede topla.
+- **Hareket:** yaylı, yumuşak açılış; Hızlı / Standart / Yavaş. Kısayolla açılan dock birkaç saniye sonra kendiliğinden saklanır.
+- **Yedek:** ayarlarını dışa aktar, başka Mac'te içe aktar. Raftan AirDrop ve Paylaş.
 - **Görünüm:** cam, düz ya da saydam arka plan, açık/koyu tema, simge boyutu, etiketler, büyütme.
 - **Az izin:** ekran kaydı, erişilebilirlik ya da tam disk erişimi gerekmez. Masaüstünden ilk taşımada macOS bir kez Masaüstü erişimini sorar. Boştayken işlemci kullanmaz.
+- **Kalıcı izin:** kaynaktan derliyorsan `scripts/make-signing-identity.sh` betiğini bir kez çalıştır; güncellemelerde izinler yeniden sorulmaz.
 - Türkçe ve İngilizce.
 
 ## Kurulum
@@ -26,7 +34,6 @@ Xcode gerekmez, Command Line Tools yeter (macOS 14+):
 
 ```bash
 scripts/build.sh      # build.noindex/Rihtim.app
-scripts/install.sh    # ~/Applications'a kurar ve açar
 scripts/package.sh    # dist/Rihtim-<sürüm>.zip
 ```
 
