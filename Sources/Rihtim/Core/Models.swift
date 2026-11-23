@@ -15,6 +15,35 @@ enum ItemKind: String, Codable {
     case app         // an .app bundle: click launches / activates it
     case shelf       // the temporary holding area (one per dock at most)
     case separator   // visual divider
+    case widget      // live widget (music, clock, battery…) — see `DockItem.widget`
+    case group       // several apps/files under one icon — see `DockItem.children`
+    case runningApps // inline section listing the apps that are currently open
+}
+
+/// Kinds that don't point at a file on disk.
+extension ItemKind {
+    var isVirtual: Bool { [.shelf, .separator, .widget, .group, .runningApps].contains(self) }
+}
+
+enum WidgetType: String, Codable, CaseIterable {
+    case music      // now playing (Spotify, Music, browsers…) with controls
+    case clock      // time (+ date)
+    case date       // live calendar icon: weekday + day number
+    case battery
+    case cpu
+    case memory
+    case timer      // countdown / Pomodoro
+    case link       // web address shortcut with the site's icon
+    case weather    // city typed by the user (Open-Meteo, no key, no location permission)
+    case calendar   // next event + join button (EventKit, asks Calendar access once)
+}
+
+/// A widget item's type and its per-widget options (all strings, so the model stays simple).
+/// Known option keys: link: "url"; weather: "city", "lat", "lon"; clock: "24h" ("1"/"0"), "seconds";
+/// timer: "minutes" (default 25), "break" (default 5).
+struct WidgetSpec: Codable, Hashable {
+    var type: WidgetType
+    var options: [String: String] = [:]
 }
 
 struct DockItem: Codable, Identifiable, Hashable {
@@ -26,6 +55,21 @@ struct DockItem: Codable, Identifiable, Hashable {
     var bookmark: Data?
     /// Optional user-chosen label.
     var customName: String?
+    /// kind == .widget
+    var widget: WidgetSpec?
+    /// kind == .group: the apps/files inside (each a normal .app/.file/.folder item).
+    var children: [DockItem]?
+
+    init(widget: WidgetSpec) {
+        self.kind = .widget
+        self.widget = widget
+    }
+
+    init(groupNamed name: String, children: [DockItem]) {
+        self.kind = .group
+        self.customName = name
+        self.children = children
+    }
 
     init(kind: ItemKind, url: URL? = nil, customName: String? = nil) {
         self.kind = kind
@@ -43,11 +87,13 @@ struct DockItem: Codable, Identifiable, Hashable {
         path = try c.decodeIfPresent(String.self, forKey: .path) ?? ""
         bookmark = try c.decodeIfPresent(Data.self, forKey: .bookmark)
         customName = try c.decodeIfPresent(String.self, forKey: .customName)
+        widget = try c.decodeIfPresent(WidgetSpec.self, forKey: .widget)
+        children = try c.decodeIfPresent([DockItem].self, forKey: .children)
     }
 
     /// Resolves the bookmark first (follows moves/renames), falls back to the stored path.
     var url: URL? {
-        if kind == .shelf || kind == .separator { return nil }
+        if kind.isVirtual { return nil }
         if let bookmark {
             var stale = false
             if let u = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale) {
@@ -58,7 +104,7 @@ struct DockItem: Codable, Identifiable, Hashable {
     }
 
     var exists: Bool {
-        guard let u = url else { return kind == .shelf || kind == .separator }
+        guard let u = url else { return kind.isVirtual }
         return FileManager.default.fileExists(atPath: u.path)
     }
 
@@ -67,6 +113,9 @@ struct DockItem: Codable, Identifiable, Hashable {
         switch kind {
         case .shelf: return L("Raf", "Shelf")
         case .separator: return ""
+        case .widget: return widget?.type.title ?? ""
+        case .group: return L("Grup", "Group")
+        case .runningApps: return L("Açık uygulamalar", "Open Apps")
         default:
             guard let u = url else { return path }
             return FileManager.default.displayName(atPath: u.path)
@@ -78,8 +127,12 @@ struct DockItem: Codable, Identifiable, Hashable {
         switch kind {
         case .shelf:
             return NSImage(systemSymbolName: "tray.full", accessibilityDescription: displayName) ?? NSImage()
-        case .separator:
+        case .separator, .runningApps:
             return NSImage()
+        case .widget:
+            return NSImage(systemSymbolName: widget?.type.symbol ?? "square", accessibilityDescription: displayName) ?? NSImage()
+        case .group:
+            return NSImage(systemSymbolName: "square.grid.2x2.fill", accessibilityDescription: displayName) ?? NSImage()
         default:
             guard let u = url, FileManager.default.fileExists(atPath: u.path) else {
                 return NSWorkspace.shared.icon(for: .folder)
@@ -128,6 +181,11 @@ struct DockDef: Codable, Identifiable {
 enum AppearanceMode: String, Codable, CaseIterable { case system, light, dark }
 enum BackgroundStyle: String, Codable, CaseIterable { case glass, solid, clear }
 enum LanguagePref: String, Codable, CaseIterable { case system, tr, en }
+enum MotionSpeed: String, Codable, CaseIterable {
+    case fast, standard, slow
+    /// Multiplier for slide/fade durations.
+    var factor: Double { self == .fast ? 0.6 : (self == .slow ? 1.6 : 1) }
+}
 
 struct HotKeyDef: Codable, Equatable {
     var keyCode: UInt32      // Carbon virtual key code
@@ -154,6 +212,13 @@ struct AppSettings: Codable {
     var hideDesktopIcons: Bool = false
     /// Items added to a dock straight from the Desktop are moved into ~/Rıhtım (desktop stays clean).
     var moveDesktopDrops: Bool = true
+    /// Reveal/hide animation speed preset.
+    var motionSpeed: MotionSpeed = .standard
+    /// A dock revealed by the hot key hides again after this many seconds if the pointer never
+    /// visits it (0 = stays until toggled).
+    var hotKeyAutoHideAfter: Double = 4
+    /// Show app notification badges (experimental, no permission; may not work for every app).
+    var showBadges: Bool = true
     /// Paths currently parked on the shelf.
     var shelfPaths: [String] = []
     var firstRunDone: Bool = false
@@ -176,6 +241,9 @@ struct AppSettings: Codable {
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
         hideDesktopIcons = try c.decodeIfPresent(Bool.self, forKey: .hideDesktopIcons) ?? d.hideDesktopIcons
         moveDesktopDrops = try c.decodeIfPresent(Bool.self, forKey: .moveDesktopDrops) ?? d.moveDesktopDrops
+        motionSpeed = try c.decodeIfPresent(MotionSpeed.self, forKey: .motionSpeed) ?? d.motionSpeed
+        hotKeyAutoHideAfter = try c.decodeIfPresent(Double.self, forKey: .hotKeyAutoHideAfter) ?? d.hotKeyAutoHideAfter
+        showBadges = try c.decodeIfPresent(Bool.self, forKey: .showBadges) ?? d.showBadges
         shelfPaths = try c.decodeIfPresent([String].self, forKey: .shelfPaths) ?? d.shelfPaths
         firstRunDone = try c.decodeIfPresent(Bool.self, forKey: .firstRunDone) ?? d.firstRunDone
     }

@@ -461,6 +461,8 @@ final class DockController {
             cell.bounce()
             FileOps.open(item)
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.view.updateRunning() }
+        case .item(.widget), .item(.group), .item(.runningApps):
+            break   // TODO(Dock agent): widget click / group grid / running apps section
         }
         DispatchQueue.main.async { [weak self] in self?.reconcile() }
     }

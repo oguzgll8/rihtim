@@ -133,3 +133,38 @@ enum EdgePreset: String, CaseIterable {
         }
     }
 }
+
+/// Which edges have an enabled dock. Toggling an edge on creates an empty dock there if none exists.
+enum EdgeLayout {
+    static var enabledEdges: Set<DockEdge> {
+        Set(ConfigStore.shared.settings.docks.filter { $0.enabled }.map(\.edge))
+    }
+
+    static func title(_ e: DockEdge) -> String {
+        switch e {
+        case .left: return L("Sol", "Left")
+        case .right: return L("Sağ", "Right")
+        case .top: return L("Üst", "Top")
+        case .bottom: return L("Alt", "Bottom")
+        }
+    }
+
+    /// Turns the dock(s) on `edge` on or off. Turning off the last enabled edge is refused (returns false).
+    @discardableResult
+    static func set(_ edge: DockEdge, on: Bool) -> Bool {
+        if !on, enabledEdges == [edge] { return false }
+        let name = title(edge)   // computed outside update (L() reads settings)
+        ConfigStore.shared.update { s in
+            let idx = s.docks.indices.filter { s.docks[$0].edge == edge }
+            if on {
+                if let first = idx.first { s.docks[first].enabled = true }
+                else { s.docks.append(DockDef(name: name, edge: edge)) }
+            } else {
+                for i in idx { s.docks[i].enabled = false }
+            }
+        }
+        return true
+    }
+
+    static func toggle(_ edge: DockEdge) { set(edge, on: !enabledEdges.contains(edge)) }
+}
