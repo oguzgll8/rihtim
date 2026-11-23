@@ -3,7 +3,8 @@ import Foundation
 /// OWNER: Folder agent (C). Reads ~/Desktop for folders to put in the dock (files are never moved).
 enum DesktopImport {
     static var desktopURL: URL {
-        FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+        if let t = DesktopTidy.testDir("RIHTIM_TEST_DESKTOP") { return t }
+        return FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
     }
 
     /// Folders on the Desktop (not apps/packages, not hidden), sorted by name like Finder.

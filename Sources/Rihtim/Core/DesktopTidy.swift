@@ -1,0 +1,135 @@
+import AppKit
+
+/// "Masaüstünü temiz tut": anything added to a dock straight from the Desktop is moved into
+/// ~/Rıhtım so it leaves the Desktop. "Masaüstüne geri koy" moves it back. Nothing is ever deleted.
+enum DesktopTidy {
+    static var storeURL: URL {
+        if let t = testDir("RIHTIM_TEST_STORE") { return t }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Rıhtım", isDirectory: true)
+    }
+
+    /// Test override, honoured only in isolated runs (RIHTIM_CONFIG_DIR set).
+    static func testDir(_ key: String) -> URL? {
+        let env = ProcessInfo.processInfo.environment
+        guard env["RIHTIM_CONFIG_DIR"] != nil, let p = env[key], !p.isEmpty else { return nil }
+        return URL(fileURLWithPath: p, isDirectory: true)
+    }
+
+    private static func parent(_ u: URL) -> String {
+        u.standardizedFileURL.resolvingSymlinksInPath().deletingLastPathComponent().path
+    }
+
+    private static func norm(_ u: URL) -> String {
+        u.standardizedFileURL.resolvingSymlinksInPath().path
+    }
+
+    static func isOnDesktop(_ u: URL) -> Bool { parent(u) == norm(DesktopImport.desktopURL) }
+
+    /// True when the item lives in ~/Rıhtım (it came from the Desktop).
+    static func isStored(_ u: URL?) -> Bool {
+        guard let u else { return false }
+        return parent(u) == norm(storeURL)
+    }
+
+    /// Moves Desktop items into ~/Rıhtım (when the setting is on) and returns the URLs the dock
+    /// should keep. Items from elsewhere, and any move that fails, keep their original URL.
+    static func adopt(_ urls: [URL]) -> [URL] {
+        guard ConfigStore.shared.settings.moveDesktopDrops else { return urls }
+        let fm = FileManager.default
+        return urls.map { u in
+            guard isOnDesktop(u), fm.fileExists(atPath: u.path) else { return u }
+            do {
+                try fm.createDirectory(at: storeURL, withIntermediateDirectories: true)
+                let dest = FileOps.uniqueDestination(for: u, in: storeURL)
+                try fm.moveItem(at: u, to: dest)
+                return dest
+            } catch {
+                NSLog("Rıhtım: could not move \(u.path) off the Desktop: \(error)")
+                return u
+            }
+        }
+    }
+
+    /// Moves a stored item back to the Desktop. Returns the new URL, or nil on failure.
+    @discardableResult
+    static func putBack(_ u: URL) -> URL? {
+        guard isStored(u), FileManager.default.fileExists(atPath: u.path) else { return nil }
+        let dest = FileOps.uniqueDestination(for: u, in: DesktopImport.desktopURL)
+        do {
+            try FileManager.default.moveItem(at: u, to: dest)
+            return dest
+        } catch {
+            NSLog("Rıhtım: could not move \(u.path) back to the Desktop: \(error)")
+            return nil
+        }
+    }
+
+    /// Removes an item from a dock; if it came from the Desktop it goes back there first,
+    /// so nothing is left behind in ~/Rıhtım.
+    static func remove(_ item: DockItem, fromDock dockID: UUID) {
+        if isStored(item.url), let u = item.url {
+            if putBack(u) == nil {
+                let a = NSAlert()
+                a.messageText = L("Masaüstüne geri konamadı", "Couldn't put it back on the Desktop")
+                a.informativeText = L("Öğe dock'ta kaldı. Dosya şurada: ", "The item stays in the dock. The file is here: ") + u.path
+                a.runModal()
+                return
+            }
+        }
+        ConfigStore.shared.updateDock(dockID) { $0.items.removeAll { $0.id == item.id } }
+    }
+
+    static func openStoreInFinder() {
+        try? FileManager.default.createDirectory(at: storeURL, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(storeURL)
+    }
+}
+
+/// Quick layout choice: left dock, right dock, or both.
+enum EdgePreset: String, CaseIterable {
+    case left, right, both
+
+    var title: String {
+        switch self {
+        case .left: return L("Sol", "Left")
+        case .right: return L("Sağ", "Right")
+        case .both: return L("Sol ve sağ", "Left and right")
+        }
+    }
+
+    static var current: EdgePreset? {
+        let on = ConfigStore.shared.settings.docks.filter { $0.enabled }.map(\.edge)
+        let l = on.contains(.left), r = on.contains(.right)
+        if l && r { return .both }
+        if l { return .left }
+        if r { return .right }
+        return nil
+    }
+
+    /// Enables the left/right docks for the preset. A missing side gets a new empty dock;
+    /// switching sides only (left ↔ right) moves the existing dock so its items come along.
+    func apply() {
+        ConfigStore.shared.update { s in
+            let li = s.docks.firstIndex { $0.edge == .left }
+            let ri = s.docks.firstIndex { $0.edge == .right }
+            switch self {
+            case .left, .right:
+                let want: DockEdge = self == .left ? .left : .right
+                let wantIdx = want == .left ? li : ri
+                let otherIdx = want == .left ? ri : li
+                if let w = wantIdx {
+                    s.docks[w].enabled = true
+                    if let o = otherIdx { s.docks[o].enabled = false }
+                } else if let o = otherIdx {
+                    s.docks[o].edge = want
+                    s.docks[o].enabled = true
+                } else {
+                    s.docks.append(DockDef(name: want == .left ? L("Sol", "Left") : L("Sağ", "Right"), edge: want))
+                }
+            case .both:
+                if let l = li { s.docks[l].enabled = true } else { s.docks.append(DockDef(name: L("Sol", "Left"), edge: .left)) }
+                if let r = ri { s.docks[r].enabled = true } else { s.docks.append(DockDef(name: L("Sağ", "Right"), edge: .right)) }
+            }
+        }
+    }
+}

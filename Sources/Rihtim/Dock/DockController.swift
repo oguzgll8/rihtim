@@ -491,7 +491,14 @@ final class DockController {
                 })
                 menu.addItem(DockMenuItem(L("Adını değiştir…", "Rename…")) { [weak self] in self?.rename(item) })
                 menu.addItem(.separator())
-                menu.addItem(DockMenuItem(L("Dock'tan kaldır", "Remove from Dock")) { [weak self] in self?.remove(item.id) })
+                if DesktopTidy.isStored(item.url) {
+                    menu.addItem(DockMenuItem(L("Masaüstüne geri koy", "Put Back on Desktop")) { [weak self] in
+                        guard let self else { return }
+                        DesktopTidy.remove(item, fromDock: self.def.id)
+                    })
+                } else {
+                    menu.addItem(DockMenuItem(L("Dock'tan kaldır", "Remove from Dock")) { [weak self] in self?.remove(item.id) })
+                }
             }
             menu.addItem(.separator())
         } else {
@@ -584,6 +591,7 @@ final class DockController {
     @discardableResult
     func insert(_ urls: [URL], at index: Int) -> Bool {
         guard !urls.isEmpty else { return false }
+        let urls = DesktopTidy.adopt(urls)   // Desktop items move into ~/Rıhtım
         ConfigStore.shared.updateDock(def.id) { d in
             var idx = min(max(0, index), d.items.count)
             for u in urls {

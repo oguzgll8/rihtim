@@ -13,7 +13,7 @@ if [[ -z "${SDKROOT:-}" && -d "$PINNED_SDK" ]]; then export SDKROOT="$PINNED_SDK
 
 VERSION="1.0"
 BUILD_NUMBER="1"
-OUT="$ROOT/${OUT:-build}"
+OUT="$ROOT/${OUT:-build.noindex}"   # .noindex: Spotlight/Launchpad skip dev builds
 ARCHS="${ARCHS:-arm64 x86_64}"
 APP="$OUT/Rihtim.app"
 

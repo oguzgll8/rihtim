@@ -33,12 +33,19 @@ struct DesktopSettingsView: View {
                 }
             }
 
-            Section(L("Masaüstü klasörleri", "Desktop folders")) {
-                LabeledContent(L("Yeni klasörleri sol dock'a ekle", "Add new folders to the left dock")) {
-                    Button(L("Masaüstündeki klasörleri ekle", "Add Desktop Folders")) {
-                        let id = m.settings.docks.first(where: { $0.edge == .left })?.id ?? m.settings.docks.first?.id
-                        UIActions.importDesktopFolders(into: id)
+            Section(L("Masaüstünden sürükleyince", "When you drag from the Desktop")) {
+                Toggle(isOn: Binding(get: { m.settings.moveDesktopDrops },
+                                     set: { v in ConfigStore.shared.update { $0.moveDesktopDrops = v } })) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(L("Masaüstünden kaldır, Rıhtım klasörüne taşı", "Move it off the Desktop into the Rıhtım folder"))
+                        Text(L("Dock'a bıraktığın dosya ve klasörler masaüstünden kalkar, ev klasöründeki Rıhtım klasörüne taşınır. Dock'ta sağ tık → Masaüstüne geri koy ile geri gelir.",
+                               "Files and folders you drop on a dock leave the Desktop and move to the Rıhtım folder in your home folder. Right-click → Put Back on Desktop returns them."))
+                            .font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                }
+                LabeledContent(L("Taşınanlar burada", "Moved items live here")) {
+                    Button(L("Rıhtım klasörünü aç", "Open Rıhtım Folder")) { DesktopTidy.openStoreInFinder() }
                 }
             }
         }

@@ -104,8 +104,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let search = add(L("Dosya ara…", "Search Files…"), #selector(searchFiles), hotKey: s.searchHotKey)
         search.image = symbol("magnifyingglass")
         menu.addItem(.separator())
-        let importItem = add(L("Masaüstündeki klasörleri ekle", "Add Desktop Folders"), #selector(importDesktop))
-        importItem.image = symbol("folder.badge.plus")
+        let layout = NSMenuItem(title: L("Yerleşim", "Layout"), action: nil, keyEquivalent: "")
+        layout.image = symbol("rectangle.split.3x1")
+        let sub = NSMenu()
+        let current = EdgePreset.current
+        for p in EdgePreset.allCases {
+            let mi = NSMenuItem(title: p.title, action: #selector(applyPreset(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = p.rawValue
+            mi.state = p == current ? .on : .off
+            sub.addItem(mi)
+        }
+        layout.submenu = sub
+        menu.addItem(layout)
+        add(L("Rıhtım klasörünü aç", "Open Rıhtım Folder"), #selector(openStore)).image = symbol("folder")
         let newDock = add(L("Yeni dock…", "New Dock…"), #selector(newDock))
         newDock.image = symbol("plus.rectangle.on.rectangle")
         menu.addItem(.separator())
@@ -145,22 +157,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         SettingsWindowController.shared.show(tab: .docks, selectDock: id)
     }
 
-    @objc private func importDesktop() {
-        let dockID = ConfigStore.shared.settings.docks.first(where: { $0.edge == .left })?.id
-            ?? ConfigStore.shared.settings.docks.first?.id
-        let n = UIActions.importDesktopFolders(into: dockID)
-        let alert = NSAlert()
-        alert.icon = AppIcon.image(size: 64)
-        if n > 0 {
-            alert.messageText = L("\(n) klasör eklendi", n == 1 ? "1 folder added" : "\(n) folders added")
-            alert.informativeText = L("Masaüstündeki yeni klasörler dock'a eklendi. Dosyalar yerinden oynamadı.",
-                                      "New Desktop folders were added to the dock. No files were moved.")
-        } else {
-            alert.messageText = L("Eklenecek yeni klasör yok", "No new folders to add")
-            alert.informativeText = L("Masaüstündeki tüm klasörler zaten dock'ta.", "Every Desktop folder is already in the dock.")
-        }
-        alert.addButton(withTitle: L("Tamam", "OK"))
-        UIActions.activate()
-        alert.runModal()
+    @objc private func applyPreset(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let p = EdgePreset(rawValue: raw) else { return }
+        p.apply()
     }
+
+    @objc private func openStore() { DesktopTidy.openStoreInFinder() }
 }

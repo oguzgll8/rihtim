@@ -51,8 +51,8 @@ struct OnboardingView: View {
             Text(folderCount > 0
                  ? L("Masaüstündeki klasörlerin sol kenardaki dock'a eklendi. Fareyi ekranın sol kenarına götür.",
                      "Your Desktop folders were added to the dock on the left edge. Move the pointer to the left edge of the screen.")
-                 : L("Sol kenarda bir dock hazır. Fareyi ekranın sol kenarına götür; klasörleri Finder'dan dock'a sürükleyebilirsin.",
-                     "A dock is ready on the left edge. Move the pointer to the left edge of the screen; drag folders onto it from Finder."))
+                 : L("Sol kenarda boş bir dock hazır. Masaüstündeki klasör ve dosyaları ekranın sol kenarına sürükle: dock açılır, bıraktığın şey masaüstünden kalkıp Rıhtım klasörüne taşınır. Sağ tık → Masaüstüne geri koy ile geri alırsın.",
+                     "An empty dock is ready on the left edge. Drag folders and files from your Desktop to the left edge: the dock opens, and what you drop leaves the Desktop for the Rıhtım folder. Right-click → Put Back on Desktop undoes it."))
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

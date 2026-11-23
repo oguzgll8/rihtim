@@ -162,9 +162,6 @@ struct DockDetailView: View {
                     Button(L("Ekle…", "Add…")) {
                         UIActions.chooseAndAdd(to: dockID, attachedTo: SettingsWindowController.shared.settingsWindow)
                     }
-                    Button(L("Masaüstündeki klasörleri ekle", "Add Desktop Folders")) {
-                        UIActions.importDesktopFolders(into: dockID)
-                    }
                     Spacer()
                     Button(L("Raf ekle", "Add Shelf")) { UIActions.addShelf(to: dockID) }
                         .disabled(dock.items.contains { $0.kind == .shelf })
@@ -267,14 +264,16 @@ struct DockItemRow: View {
                     .help(L("Bulunamadı — taşınmış ya da silinmiş olabilir.", "Not found — it may have been moved or deleted."))
             }
             Button {
-                ConfigStore.shared.updateDock(dockID) { d in d.items.removeAll { $0.id == item.id } }
+                DesktopTidy.remove(item, fromDock: dockID)
             } label: {
                 Image(systemName: "minus.circle.fill")
                     .font(.system(size: 15))
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
-            .help(L("Dock'tan kaldır (dosyaya dokunulmaz)", "Remove from dock (the file is untouched)"))
+            .help(DesktopTidy.isStored(item.url)
+                  ? L("Dock'tan kaldır ve masaüstüne geri koy", "Remove from dock and put back on the Desktop")
+                  : L("Dock'tan kaldır (dosyaya dokunulmaz)", "Remove from dock (the file is untouched)"))
         }
         .padding(.vertical, 1)
         .contextMenu {
@@ -290,7 +289,7 @@ struct DockItemRow: View {
             }
             Divider()
             Button(L("Kaldır", "Remove")) {
-                ConfigStore.shared.updateDock(dockID) { d in d.items.removeAll { $0.id == item.id } }
+                DesktopTidy.remove(item, fromDock: dockID)
             }
         }
     }

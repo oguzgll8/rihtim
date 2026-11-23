@@ -152,6 +152,8 @@ struct AppSettings: Codable {
     var launchAtLogin: Bool = false
     /// Whether Rıhtım has turned off Finder desktop icons (so it can restore them).
     var hideDesktopIcons: Bool = false
+    /// Items added to a dock straight from the Desktop are moved into ~/Rıhtım (desktop stays clean).
+    var moveDesktopDrops: Bool = true
     /// Paths currently parked on the shelf.
     var shelfPaths: [String] = []
     var firstRunDone: Bool = false
@@ -173,6 +175,7 @@ struct AppSettings: Codable {
         searchHotKey = try c.decodeIfPresent(HotKeyDef.self, forKey: .searchHotKey) ?? d.searchHotKey
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
         hideDesktopIcons = try c.decodeIfPresent(Bool.self, forKey: .hideDesktopIcons) ?? d.hideDesktopIcons
+        moveDesktopDrops = try c.decodeIfPresent(Bool.self, forKey: .moveDesktopDrops) ?? d.moveDesktopDrops
         shelfPaths = try c.decodeIfPresent([String].self, forKey: .shelfPaths) ?? d.shelfPaths
         firstRunDone = try c.decodeIfPresent(Bool.self, forKey: .firstRunDone) ?? d.firstRunDone
     }

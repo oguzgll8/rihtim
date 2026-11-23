@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Rıhtım — build/Rihtim.app → ~/Applications and launch.
+# Rıhtım — build.noindex/Rihtim.app → ~/Applications and launch.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SRC="$ROOT/build/Rihtim.app"
+SRC="$ROOT/build.noindex/Rihtim.app"
 DEST_DIR="$HOME/Applications"
 DEST="$DEST_DIR/Rihtim.app"
 if [[ ! -d "$SRC" || "${1:-}" == "--build" ]]; then "$ROOT/scripts/build.sh"; fi

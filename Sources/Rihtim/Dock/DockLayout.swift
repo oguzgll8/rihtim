@@ -17,6 +17,9 @@ struct DockMetrics: Equatable {
     static let separatorAlong: CGFloat = 13
     static let searchAlong: CGFloat = 26
 
+    /// Length of the drop area an empty dock shows.
+    static func emptyDropAlong(_ m: DockMetrics) -> CGFloat { max(m.itemAlong * 2.2, 130) }
+
     var vertical: Bool { edge.isVertical }
 
     /// Label box width (also the minimum cell width for horizontal docks).
@@ -92,6 +95,10 @@ enum DockLayoutEngine {
         let base: [CGFloat] = kinds.enumerated().map { i, k in i == collapsed ? 0 : m.baseAlong(k) }
         var gapBefore = [CGFloat](repeating: 0, count: kinds.count + 1)
         if let gap { gapBefore[max(0, min(kinds.count, gap.index))] = gap.length }
+        // An empty dock keeps a drop area ("Buraya sürükle") so it is easy to hit with a drag.
+        if !kinds.contains(where: { if case .item = $0 { return true }; return false }) {
+            gapBefore[kinds.count] += DockMetrics.emptyDropAlong(m)
+        }
 
         let content = base.reduce(0, +) + gapBefore.reduce(0, +)
         let length = content + 2 * DockMetrics.alongPad
@@ -196,7 +203,7 @@ struct DockGeometry {
         let available = max(0, alongMax - alongMin)
 
         let base = DockLayoutEngine.layout(kinds: kinds, metrics: m, available: available, position: position)
-        let contentLen = base.lengths.reduce(0, +) + 2 * DockMetrics.alongPad
+        let contentLen = base.bgEnd - base.bgStart
         let overflow = contentLen > available + 0.5
         let growth = overflow ? 0 : DockLayoutEngine.maxGrowth(kinds: kinds, metrics: m, available: available)
         let room = max(growth, m.itemAlong) + 4

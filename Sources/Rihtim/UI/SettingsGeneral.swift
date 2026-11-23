@@ -27,6 +27,12 @@ struct GeneralSettingsView: View {
             }
 
             Section(L("Dock", "Dock")) {
+                Picker(L("Yerleşim", "Layout"), selection: Binding(
+                    get: { _ = m.settings.docks; return EdgePreset.current ?? .left },
+                    set: { $0.apply() })) {
+                    ForEach(EdgePreset.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
                 Toggle(L("Etiketleri göster", "Show labels"), isOn: m.bind(\.showLabels))
                 Toggle(L("Büyütme", "Magnification"), isOn: m.bind(\.magnification))
                 SecondsSlider(title: L("Açılma gecikmesi", "Reveal delay"), value: m.bind(\.revealDelay), range: 0...1)

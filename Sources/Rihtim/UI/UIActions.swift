@@ -31,6 +31,7 @@ enum UIActions {
     /// Adds files / folders / apps, skipping paths already in that dock. Returns how many were added.
     @discardableResult
     static func add(_ urls: [URL], to dockID: UUID) -> Int {
+        let urls = DesktopTidy.adopt(urls)   // Desktop items move into ~/Rıhtım
         var added = 0
         ConfigStore.shared.updateDock(dockID) { d in
             var known = Set(d.items.map { $0.url?.standardizedFileURL.resolvingSymlinksInPath().path ?? $0.path })
@@ -47,14 +48,6 @@ enum UIActions {
             }
         }
         return added
-    }
-
-    /// Adds the Desktop's folders that the dock doesn't hold yet (C's DesktopImport dedupes by
-    /// resolved path). Creates a left dock when there is none. Returns how many were added.
-    @discardableResult
-    static func importDesktopFolders(into dockID: UUID?) -> Int {
-        let id = dockID ?? ConfigStore.shared.settings.docks.first?.id ?? newDock(name: L("Masaüstü", "Desktop"), edge: .left)
-        return DesktopImport.importDesktopFolders(into: id)
     }
 
     /// Creates a dock on the first free edge (left → right → bottom → top). Returns its id.

@@ -19,6 +19,7 @@ final class DockView: NSView, NSDraggingSource {
     private let scrollView = NSScrollView()
     private let docView = DockDocView()
     private var overflow = false
+    private let emptyHint = NSTextField(labelWithString: "")
 
     // Interaction state
     private var focus: CGFloat?
@@ -61,6 +62,13 @@ final class DockView: NSView, NSDraggingSource {
         bgContainer.layer?.cornerCurve = .continuous
         slider.addSubview(bgContainer)
         installBackground()
+
+        emptyHint.alignment = .center
+        emptyHint.maximumNumberOfLines = 3
+        emptyHint.font = .systemFont(ofSize: 11, weight: .medium)
+        emptyHint.textColor = Theme.secondaryLabelColor
+        emptyHint.isHidden = true
+        slider.addSubview(emptyHint)
 
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = false
@@ -233,6 +241,16 @@ final class DockView: NSView, NSDraggingSource {
             } else {
                 crossMin = m.vertical ? bg.minX : bg.minY
                 crossMax = m.vertical ? bg.maxX : bg.maxY
+            }
+            let empty = !kinds.contains(where: { if case .item = $0 { return true }; return false })
+            emptyHint.isHidden = !empty
+            if empty {
+                emptyHint.stringValue = Rihtim.L("Buraya\nsürükle", "Drop\nhere")   // `L` is shadowed by the layout here
+                let room = DockMetrics.emptyDropAlong(m)
+                let h: CGFloat = 34
+                emptyHint.frame = m.vertical
+                    ? NSRect(x: bg.minX, y: bg.minY + DockMetrics.alongPad + (room - h) / 2, width: bg.width, height: h)
+                    : NSRect(x: bg.maxX - DockMetrics.alongPad - room, y: bg.midY - h / 2, width: room, height: h)
             }
             for (i, c) in cells.enumerated() {
                 let s = L.iconSizes[i]
