@@ -77,6 +77,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>Rıhtım, dock'a eklediğin Belgeler klasörlerini göstermek için erişir. Dosyalar bu Mac'ten çıkmaz.</string>
     <key>NSDownloadsFolderUsageDescription</key>
     <string>Rıhtım, dock'a eklediğin İndirilenler klasörünü göstermek için erişir. Dosyalar bu Mac'ten çıkmaz.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Rıhtım, Takvim eklentisinde sıradaki etkinliğini göstermek için takvimini okur. Hiçbir şey değiştirmez, bilgiler bu Mac'ten çıkmaz.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Rıhtım, Takvim eklentisinde sıradaki etkinliğini göstermek için takvimini okur. Hiçbir şey değiştirmez, bilgiler bu Mac'ten çıkmaz.</string>
     <key>NSHumanReadableCopyright</key>
     <string>Rıhtım · MIT</string>
 </dict>
@@ -100,8 +104,16 @@ else
     echo "  (simge henüz yok, atlandı)"
 fi
 
-echo "▸ İmza (ad-hoc)"
-codesign --force --deep -s - "$APP"
+# A fixed signing identity keeps macOS permissions (Desktop, Calendar…) across updates.
+# Create it once with scripts/make-signing-identity.sh; without it we fall back to ad-hoc.
+SIGN_ID="${SIGN_ID:-Rihtim Imza}"
+if security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$SIGN_ID\""; then
+    echo "▸ İmza ($SIGN_ID)"
+    codesign --force --deep -s "$SIGN_ID" "$APP"
+else
+    echo "▸ İmza (ad-hoc; kalıcı imza için scripts/make-signing-identity.sh)"
+    codesign --force --deep -s - "$APP"
+fi
 codesign --verify --deep "$APP"
 
 echo "✓ Hazır: $APP"

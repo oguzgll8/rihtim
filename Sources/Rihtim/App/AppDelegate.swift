@@ -39,11 +39,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///   --show-dock             slide all docks in and keep them visible
     ///   --preview-folder PATH   open the folder grid for PATH (no dock needed)
     ///   --search                open the search panel
+    ///   --widget-gallery        window with every widget (for screenshots)
     private func handleDebugArguments() {
         let a = CommandLine.arguments
         if a.contains("--settings") { SettingsWindowController.shared.show() }
         if a.contains("--show-dock") { DockManager.shared.pinVisibleForDebug() }
         if a.contains("--search") { SearchController.shared.show() }
+        if a.contains("--widget-gallery") { WidgetGallery.show() }
         if let i = a.firstIndex(of: "--preview-folder"), i + 1 < a.count {
             let url = URL(fileURLWithPath: a[i + 1])
             let item = DockItem(kind: .folder, url: url)
