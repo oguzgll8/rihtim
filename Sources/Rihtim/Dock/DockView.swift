@@ -27,6 +27,8 @@ final class DockView: NSView, NSDraggingSource {
     private var pressIndex: Int?
     private var mouseDownPoint: NSPoint = .zero
     private var dragSourceIndex: Int?
+    /// Item dragged out of the dock that lives in ~/Rıhtım: Finder may move it (e.g. onto the Desktop).
+    private var dragOut: (id: UUID, path: String)?
     private var gapCell: Int?
     private var dropTargetIndex: Int?
     private var externalDragHold = false
@@ -568,6 +570,13 @@ final class DockView: NSView, NSDraggingSource {
         let c = cells[i]
         let pb = NSPasteboardItem()
         pb.setString(id.uuidString, forType: .rihtimDockItem)
+        // Items that came from the Desktop can be dragged back out: Finder moves the file
+        // (e.g. onto the Desktop) and the item leaves the dock.
+        dragOut = nil
+        if let u = c.item?.url, DesktopTidy.isStored(u), FileManager.default.fileExists(atPath: u.path) {
+            pb.setString(u.absoluteString, forType: .fileURL)
+            dragOut = (id, u.path)
+        }
         let di = NSDraggingItem(pasteboardWriter: pb)
         di.setDraggingFrame(convert(c.iconRect, from: c), contents: c.dragImage())
         controller?.hold(true)
@@ -582,10 +591,21 @@ final class DockView: NSView, NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .withinApplication ? .move : []
+        context == .withinApplication ? .move : (dragOut != nil ? .move : [])
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        if let out = dragOut, !operation.isEmpty {
+            // Finder moved the file out of ~/Rıhtım → drop the dock item. Checked twice in case Finder is slow.
+            for delay in [0.4, 1.5] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard !FileManager.default.fileExists(atPath: out.path) else { return }
+                    guard ConfigStore.shared.settings.docks.contains(where: { $0.items.contains { $0.id == out.id } }) else { return }
+                    self?.controller?.remove(out.id)
+                }
+            }
+        }
+        dragOut = nil
         dragSourceIndex = nil
         gapCell = nil
         relayout(animated: true)

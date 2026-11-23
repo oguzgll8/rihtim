@@ -751,6 +751,16 @@ final class DockController {
                     menu.addItem(.separator())
                 }
                 menu.addItem(DockMenuItem(L("Aç", "Open"), enabled: cell.exists) { FileOps.open(item) })
+                if DesktopTidy.isStored(item.url) {
+                    let back = DockMenuItem(L("Masaüstüne geri koy", "Put Back on Desktop")) { [weak self] in
+                        guard let self else { return }
+                        DesktopTidy.remove(item, fromDock: self.def.id)
+                    }
+                    back.image = NSImage(systemSymbolName: "arrow.uturn.backward.circle", accessibilityDescription: nil)
+                    back.toolTip = L("Dock'tan kaldırır ve masaüstüne taşır. Dock'tan masaüstüne sürükleyerek de yapabilirsin.",
+                                     "Removes it from the dock and moves it back to the Desktop. You can also drag it from the dock to the Desktop.")
+                    menu.addItem(back)
+                }
                 menu.addItem(DockMenuItem(L("Finder'da göster", "Show in Finder"), enabled: cell.exists) {
                     if let u = item.url { NSWorkspace.shared.activateFileViewerSelecting([u]) }
                 })
@@ -762,10 +772,11 @@ final class DockController {
                     menu.addItem(.separator())
                 }
                 if DesktopTidy.isStored(item.url) {
-                    menu.addItem(DockMenuItem(L("Masaüstüne geri koy", "Put Back on Desktop")) { [weak self] in
-                        guard let self else { return }
-                        DesktopTidy.remove(item, fromDock: self.def.id)
-                    })
+                    let keep = DockMenuItem(L("Dock'tan kaldır (Rıhtım klasöründe kalsın)", "Remove from Dock (keep in Rıhtım folder)")) { [weak self] in
+                        self?.remove(item.id)
+                    }
+                    keep.toolTip = DesktopTidy.storeURL.path
+                    menu.addItem(keep)
                 } else {
                     menu.addItem(DockMenuItem(L("Dock'tan kaldır", "Remove from Dock")) { [weak self] in self?.remove(item.id) })
                 }
@@ -798,7 +809,7 @@ final class DockController {
         return i
     }
 
-    private func remove(_ id: UUID) {
+    func remove(_ id: UUID) {
         ConfigStore.shared.updateDock(def.id) { $0.items.removeAll { $0.id == id } }
     }
 
