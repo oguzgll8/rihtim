@@ -18,4 +18,28 @@ enum DesktopImport {
         .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         .map { DockItem(kind: .folder, url: $0) }
     }
+
+    /// Appends the Desktop folders that dock doesn't have yet (compared by resolved path),
+    /// before its separator/shelf if it has them. Returns how many were added.
+    @discardableResult
+    static func importDesktopFolders(into dockID: UUID) -> Int {
+        guard let dock = ConfigStore.shared.settings.docks.first(where: { $0.id == dockID }) else { return 0 }
+        let have = Set(dock.items.compactMap { $0.url.map(resolvedPath) })
+        let new = desktopFolderItems().filter { item in
+            guard let u = item.url else { return false }
+            return !have.contains(resolvedPath(u))
+        }
+        guard !new.isEmpty else { return 0 }
+        ConfigStore.shared.updateDock(dockID) { d in
+            // Keep a trailing "separator + shelf" group at the end.
+            var insertAt = d.items.count
+            while insertAt > 0, [.separator, .shelf].contains(d.items[insertAt - 1].kind) { insertAt -= 1 }
+            d.items.insert(contentsOf: new, at: insertAt)
+        }
+        return new.count
+    }
+
+    private static func resolvedPath(_ u: URL) -> String {
+        u.standardizedFileURL.resolvingSymlinksInPath().path
+    }
 }

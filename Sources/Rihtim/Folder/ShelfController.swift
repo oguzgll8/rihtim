@@ -1,12 +1,245 @@
 import AppKit
 
 /// OWNER: Folder agent (C). Temporary holding area: drop files in, drag them out later.
-final class ShelfController {
+///
+/// The shelf holds REFERENCES (`settings.shelfPaths`): adding never moves a file, "Rafı temizle"
+/// only forgets them. Missing files are shown dimmed. Dragging an item out lets the destination
+/// decide move/copy; if the file was moved away, its reference is dropped. Never steals focus.
+final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
     static let shared = ShelfController()
-    func show(anchor: NSRect, edge: DockEdge, screen: NSScreen) {}
-    func close() {}
-    var isOpen: Bool { false }
-    /// Files dropped on the shelf's dock icon.
-    func add(_ urls: [URL]) {}
+
+    private let panel = RihtimPanel()
+    private let grid = FileGridView()
+    private let monitor = OutsideClickMonitor()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let countLabel = NSTextField(labelWithString: "")
+    private let clearButton = NSButton()
+    private let trayIcon = NSImageView()
+    private var holding = false
+    private var shown = false
+    private var anchor = NSRect.zero
+    private var edge: DockEdge = .left
+    private var screen: NSScreen?
+    private var settingsObserver: NSObjectProtocol?
+
+    var isOpen: Bool { shown && panel.isVisible }
+    /// Called when the shelf closes (dock may resume auto-hide).
+    var onClose: (() -> Void)?
     var count: Int { ConfigStore.shared.settings.shelfPaths.count }
+
+    override init() {
+        super.init()
+        buildUI()
+        FolderDebugHooks.installIfNeeded()
+    }
+
+    func show(anchor: NSRect, edge: DockEdge, screen: NSScreen) {
+        monitor.bump()
+        if FolderPreviewController.shared.isOpen { FolderPreviewController.shared.close() }
+        self.anchor = anchor
+        self.edge = edge
+        self.screen = screen
+        let wasOpen = isOpen
+        shown = true
+        refreshTexts()
+        reload()
+        layoutPanel()
+        if !wasOpen {
+            panel.animateIn(from: edge)
+            monitor.start(owns: { [weak self] w in w === self?.panel }, onOutside: { [weak self] in self?.close() })
+            settingsObserver = NotificationCenter.default.addObserver(forName: .rihtimSettingsChanged, object: nil, queue: .main) { [weak self] _ in
+                guard let self, self.isOpen else { return }
+                let paths = ConfigStore.shared.settings.shelfPaths
+                if paths != self.grid.entries.map(\.url.path) { self.reload() }
+            }
+        }
+        panel.makeFirstResponder(grid.collectionView)
+        setHold(true)
+    }
+
+    func close() {
+        guard shown else { return }
+        shown = false
+        monitor.stop()
+        QuickLookController.shared.close()
+        if let o = settingsObserver { NotificationCenter.default.removeObserver(o) }
+        settingsObserver = nil
+        panel.animateOut {}
+        setHold(false)
+        onClose?()
+    }
+
+    /// Files dropped on the shelf's dock icon (or into the shelf panel). Duplicates are ignored.
+    func add(_ urls: [URL]) {
+        var paths = ConfigStore.shared.settings.shelfPaths
+        var seen = Set(paths.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
+        var added = 0
+        for u in urls where u.isFileURL {
+            let p = u.standardizedFileURL.path
+            if seen.insert(p).inserted { paths.append(p); added += 1 }
+        }
+        guard added > 0 else { return }
+        ConfigStore.shared.update { $0.shelfPaths = paths }
+        if isOpen { reload(); layoutPanel() }
+    }
+
+    func remove(_ urls: [URL]) {
+        let drop = Set(urls.map { $0.standardizedFileURL.path })
+        let paths = ConfigStore.shared.settings.shelfPaths.filter { !drop.contains(URL(fileURLWithPath: $0).standardizedFileURL.path) }
+        ConfigStore.shared.update { $0.shelfPaths = paths }
+        if isOpen { reload() }
+    }
+
+    /// "Rafı temizle": forgets every reference; the files themselves stay where they are.
+    @objc func clearAll() {
+        ConfigStore.shared.update { $0.shelfPaths = [] }
+        if isOpen { reload() }
+    }
+
+    var panelWindowNumber: Int { panel.windowNumber }
+
+    // MARK: - UI
+
+    private func reload() {
+        let entries = ConfigStore.shared.settings.shelfPaths.map { FileEntry.make(URL(fileURLWithPath: $0)) }
+        grid.set(entries: entries)
+        let n = entries.count
+        let missing = entries.filter(\.missing).count
+        countLabel.stringValue = Formatters.itemCount(n) + (missing > 0 ? " · " + L("\(missing) bulunamadı", "\(missing) missing") : "")
+        clearButton.isEnabled = n > 0
+    }
+
+    private func layoutPanel() {
+        guard let screen else { return }
+        let n = grid.entries.count
+        let cols = min(6, max(3, n))
+        let rows = max(1, Int(ceil(Double(max(n, 1)) / Double(cols))))
+        let w = max(CGFloat(cols) * FileGridView.gridItemSize.width + FileGridView.inset * 2, 340)
+        let contentH = n == 0 ? 140 : CGFloat(rows) * (FileGridView.gridItemSize.height + 2) + FileGridView.inset * 2
+        let h = min(screen.visibleFrame.height - 40, 560, 46 + 1 + contentH)
+        let top: CGFloat? = (panel.isVisible && edge.isVertical) ? panel.frame.maxY : nil
+        panel.setFrame(PanelPlacement.frame(size: NSSize(width: w, height: h), anchor: anchor, edge: edge, screen: screen, keepTop: top),
+                       display: true)
+    }
+
+    private func refreshTexts() {
+        titleLabel.stringValue = L("Raf", "Shelf")
+        clearButton.title = L("Rafı temizle", "Clear Shelf")
+        clearButton.toolTip = L("Yalnızca raftaki bağlantıları kaldırır; dosyalar yerinde kalır.",
+                                "Only forgets the shelf's references; the files stay where they are.")
+        grid.emptyText = L("Raf boş — dosyaları buraya sürükle", "The shelf is empty — drag files here")
+    }
+
+    private func buildUI() {
+        panel.delegate = self
+        panel.onCancel = { [weak self] in self?.close() }
+        let root = panel.installThemedBackground()
+
+        trayIcon.image = NSImage(systemSymbolName: "tray.full", accessibilityDescription: nil)
+        trayIcon.symbolConfiguration = .init(pointSize: 17, weight: .regular)
+        trayIcon.contentTintColor = .secondaryLabelColor
+        titleLabel.stringValue = L("Raf", "Shelf")
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        countLabel.font = .systemFont(ofSize: 11)
+        countLabel.textColor = .secondaryLabelColor
+        let titles = NSStackView(views: [titleLabel, countLabel])
+        titles.orientation = .vertical
+        titles.alignment = .leading
+        titles.spacing = 0
+
+        clearButton.title = L("Rafı temizle", "Clear Shelf")
+        clearButton.bezelStyle = .push
+        clearButton.controlSize = .small
+        clearButton.font = .systemFont(ofSize: 11)
+        clearButton.target = self
+        clearButton.action = #selector(clearAll)
+        clearButton.toolTip = L("Yalnızca raftaki bağlantıları kaldırır; dosyalar yerinde kalır.",
+                                "Only forgets the shelf's references; the files stay where they are.")
+
+        let header = NSStackView(views: [trayIcon, titles, NSView(), clearButton])
+        header.orientation = .horizontal
+        header.spacing = 8
+        header.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 12)
+
+        let sep = NSBox()
+        sep.boxType = .separator
+
+        grid.delegate = self
+        grid.plainDeleteKey = true
+        grid.emptyText = L("Raf boş — dosyaları buraya sürükle", "The shelf is empty — drag files here")
+        grid.emptySymbol = "tray"
+        [header, sep, grid].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; root.addSubview($0) }
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: root.topAnchor),
+            header.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            header.heightAnchor.constraint(equalToConstant: 46),
+            sep.topAnchor.constraint(equalTo: header.bottomAnchor),
+            sep.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            sep.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            grid.topAnchor.constraint(equalTo: sep.bottomAnchor),
+            grid.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            grid.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            grid.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
+    }
+
+    private func setHold(_ on: Bool) {
+        guard on != holding else { return }
+        holding = on
+        DockManager.shared.holdOpen(on)
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) { grid.refreshLook() }
+    func windowDidResignKey(_ notification: Notification) { grid.refreshLook() }
+
+    // MARK: - FileGridViewDelegate
+
+    func grid(_ grid: FileGridView, activate entries: [FileEntry], alternate: Bool) {
+        let live = entries.filter { !$0.missing }
+        guard !live.isEmpty else { NSSound.beep(); return }
+        live.forEach { FileOps.open($0.url) } // folders open in Finder
+        close()
+    }
+
+    func grid(_ grid: FileGridView, menuFor entries: [FileEntry]) -> NSMenu? {
+        guard !entries.isEmpty else {
+            let m = NSMenu()
+            let clear = ClosureMenuItem(L("Rafı temizle", "Clear Shelf")) { [weak self] in self?.clearAll() }
+            clear.isEnabled = count > 0
+            m.addItem(clear)
+            return m
+        }
+        let remove = ClosureMenuItem(L("Raftan kaldır", "Remove from Shelf")) { [weak self] in self?.remove(entries.map(\.url)) }
+        return FileContextMenu.make(for: entries, target: self, extra: [remove], includeTrash: false)
+    }
+
+    func grid(_ grid: FileGridView, operationFor urls: [URL], onto: FileEntry?, copy: Bool) -> NSDragOperation {
+        // Our own items dragged around inside the shelf: nothing to do.
+        let mine = Set(grid.entries.map(\.url.standardizedFileURL.path))
+        return urls.allSatisfy({ mine.contains($0.standardizedFileURL.path) }) ? [] : .generic
+    }
+
+    func grid(_ grid: FileGridView, acceptDrop urls: [URL], onto: FileEntry?, copy: Bool) -> Bool {
+        add(urls)
+        return true
+    }
+
+    /// ⌫ on the shelf removes references (never trashes the file).
+    func grid(_ grid: FileGridView, delete entries: [FileEntry]) { remove(entries.map(\.url)) }
+
+    func gridCancel(_ grid: FileGridView) { close() }
+
+    func grid(_ grid: FileGridView, dragEnded entries: [FileEntry], operation: NSDragOperation) {
+        // Moved away by the destination (e.g. Finder on the same volume) → forget it.
+        let gone = entries.filter { !FileOps.exists($0.url) }.map(\.url)
+        if !gone.isEmpty { remove(gone) }
+    }
+}
+
+extension ShelfController: FileContextMenuTarget {
+    func contextOpen(_ entries: [FileEntry]) { grid(grid, activate: entries, alternate: false) }
+    func contextQuickLook(_ entries: [FileEntry]) { grid.toggleQuickLook() }
+    func contextTrash(_ entries: [FileEntry]) { remove(entries.map(\.url)) }
+    func contextDidOpenExternally() { close() }
 }
