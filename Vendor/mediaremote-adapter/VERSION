@@ -1,0 +1,9 @@
+ungive/mediaremote-adapter
+https://github.com/ungive/mediaremote-adapter
+tag v0.8.0, commit 65714990277cb4d0415ebaf7fff6be3229362b28 (2026-11-20)
+License: BSD-3-Clause (see LICENSE)
+
+Copied unmodified: LICENSE, bin/mediaremote-adapter.pl, include/, src/adapter/ (without test.m),
+src/private/, src/utility/, src/test/NowPlayingTest.h (header only: get/stream use its
+TEST_CLIENT_BUNDLE_ID to ignore other apps' test clients). Not copied: the `test` command (src/adapter/test.m) and its helper
+executable (src/test/), CMake/dev files. No binaries. Built by scripts/build.sh with clang.

@@ -46,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if a.contains("--show-dock") { DockManager.shared.pinVisibleForDebug() }
         if a.contains("--search") { SearchController.shared.show() }
         if a.contains("--widget-gallery") { WidgetGallery.show() }
+        if a.contains("--music-test") { MusicWidgets.debugShow() }
         if let i = a.firstIndex(of: "--preview-folder"), i + 1 < a.count {
             let url = URL(fileURLWithPath: a[i + 1])
             let item = DockItem(kind: .folder, url: url)
