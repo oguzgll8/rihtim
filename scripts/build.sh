@@ -130,6 +130,7 @@ FWPLIST
     ln -sfn Versions/Current/MediaRemoteAdapter "$FW/MediaRemoteAdapter"
     ln -sfn Versions/Current/Resources "$FW/Resources"
     cp "$ADAPTER_SRC/bin/mediaremote-adapter.pl" "$APP/Contents/Resources/mediaremote-adapter.pl"
+    cp "$ADAPTER_SRC/LICENSE" "$APP/Contents/Resources/mediaremote-adapter-LICENSE.txt"
     # Inner code first; the app signature below then seals it.
     ADAPTER_SIGN="-"
     if security find-identity -v -p codesigning 2>/dev/null | grep -q "\"${SIGN_ID:-Rihtim Imza}\""; then ADAPTER_SIGN="${SIGN_ID:-Rihtim Imza}"; fi
