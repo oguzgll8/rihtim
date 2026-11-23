@@ -15,7 +15,7 @@ Mac için ücretsiz, açık kaynak ek dock. Masaüstündeki klasörlerini ekran�
 - Türkçe ve İngilizce.
 
 ## Kurulum
-1. `Rihtim-1.0.zip` dosyasını aç, **Rıhtım** uygulamasını **Uygulamalar** klasörüne sürükle.
+1. `Rihtim-1.1.zip` dosyasını aç, **Rıhtım** uygulamasını **Uygulamalar** klasörüne sürükle.
 2. İlk açılışta uygulamaya **sağ tıkla → Aç** (uygulama Apple'a ücretli kayıtlı olmadığı için macOS bir kez sorar).
 3. Sol kenarda boş bir dock hazır. Masaüstündeki bir klasörü ekranın sol kenarına sürükle: dock açılır, bırakınca eklenir.
 

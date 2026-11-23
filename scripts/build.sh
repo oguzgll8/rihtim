@@ -11,8 +11,8 @@ cd "$ROOT"
 PINNED_SDK="/Library/Developer/CommandLineTools/SDKs/MacOSX15.5.sdk"
 if [[ -z "${SDKROOT:-}" && -d "$PINNED_SDK" ]]; then export SDKROOT="$PINNED_SDK"; fi
 
-VERSION="1.0.1"
-BUILD_NUMBER="2"
+VERSION="1.1"
+BUILD_NUMBER="3"
 OUT="$ROOT/${OUT:-build.noindex}"   # .noindex: Spotlight/Launchpad skip dev builds
 ARCHS="${ARCHS:-arm64 x86_64}"
 APP="$OUT/Rihtim.app"

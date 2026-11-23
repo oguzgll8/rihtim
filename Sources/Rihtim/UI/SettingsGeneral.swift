@@ -36,6 +36,11 @@ struct GeneralSettingsView: View {
                 Text(L("Birden fazla kenar seçebilirsin; dock'u olmayan kenara boş bir dock eklenir. En az bir kenar açık kalır.",
                        "Pick one or more edges; an edge without a dock gets an empty one. At least one edge stays on."))
                     .font(.caption).foregroundStyle(.secondary)
+                if DockManager.shared.stageManagerOn && m.settings.docks.contains(where: { $0.enabled && $0.edge == .left }) {
+                    Label(L("Sahne Yöneticisi açık: sol kenardaki dock, uygulama şeridiyle çakışabilir. Sağ kenarı da deneyebilirsin.",
+                            "Stage Manager is on: a left-edge dock can overlap its app strip. Try the right edge too."),
+                          systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                }
             }
 
             Section {
