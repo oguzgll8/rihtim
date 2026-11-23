@@ -315,14 +315,33 @@ final class DockView: NSView, NSDraggingSource {
         let gap = gapCell.map { DockLayoutEngine.Gap(index: $0, length: m.itemAlong) }
         let L = DockLayoutEngine.layout(kinds: kinds, metrics: m, available: g.available, position: position,
                                         focus: overflow ? nil : focus, gap: gap, collapsed: dragSourceIndex)
+        // Like the macOS Dock: magnification only grows the icons; the glass keeps its resting size.
+        // (Resizing the glass on every pointer move made its blur lag behind and look cut off.)
+        let rest = (focus == nil || overflow) ? L
+            : DockLayoutEngine.layout(kinds: kinds, metrics: m, available: g.available, position: position,
+                                      focus: nil, gap: gap, collapsed: dragSourceIndex)
+        // With magnification the glass is sized once for the largest the row can get (pointer on the first
+        // or last icon), so it never changes while hovering and nothing pokes out at the ends.
+        var bgStart = rest.bgStart, bgEnd = rest.bgEnd
+        if m.magnify && !overflow, let first = rest.starts.indices.first, let last = rest.starts.indices.last {
+            for i in [first, last] {
+                let f = rest.starts[i] + rest.lengths[i] / 2
+                let M = DockLayoutEngine.layout(kinds: kinds, metrics: m, available: g.available, position: position,
+                                                focus: f, gap: gap, collapsed: dragSourceIndex)
+                bgStart = min(bgStart, M.bgStart); bgEnd = max(bgEnd, M.bgEnd)
+            }
+        }
         let bgLocal = g.bgFrame.offsetBy(dx: -g.panelFrame.minX, dy: -g.panelFrame.minY)
         let appearing = Set(cells.indices.filter { cells[$0].frame == .zero })
 
         // Background along range.
         var bg = bgLocal
         if !overflow {
-            let a = localAlong(L.bgStart, g), b = localAlong(L.bgEnd, g)
-            if m.vertical { bg.origin.y = min(a, b); bg.size.height = abs(a - b) } else { bg.origin.x = min(a, b); bg.size.width = abs(a - b) }
+            let a = localAlong(bgStart, g), b = localAlong(bgEnd, g)
+            // Never wider than the panel itself (the window would clip it).
+            let limit = m.vertical ? bounds.height : bounds.width
+            let lo = max(0, min(a, b)), hi = min(limit, max(a, b))
+            if m.vertical { bg.origin.y = lo; bg.size.height = hi - lo } else { bg.origin.x = lo; bg.size.width = hi - lo }
         }
 
         // Hit area: background plus the gap to the screen edge.
@@ -341,9 +360,11 @@ final class DockView: NSView, NSDraggingSource {
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = animated ? duration : 0
             ctx.allowsImplicitAnimation = animated
-            hitFill.frame = hit
-            bgContainer.frame = bg
-            bgShadow.frame = bg
+            if bgContainer.frame != bg || hitFill.frame != hit {
+                hitFill.frame = hit
+                bgContainer.frame = bg
+                bgShadow.frame = bg
+            }
             bgShadow.layer?.shadowPath = CGPath(roundedRect: CGRect(origin: .zero, size: bg.size),
                                                 cornerWidth: Theme.dockCornerRadius, cornerHeight: Theme.dockCornerRadius, transform: nil)
 
