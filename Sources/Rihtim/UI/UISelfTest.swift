@@ -1,7 +1,7 @@
 import AppKit
 
 /// Developer-only visual checks. Active only for isolated runs (RIHTIM_CONFIG_DIR set) with
-/// RIHTIM_UI_DEMO = selftest | onboarding | swatches | menu. Never runs for real users.
+/// RIHTIM_UI_DEMO = selftest | widgets | onboarding | swatches | menu. Never runs for real users.
 enum UISelfTest {
     private static var keep: [AnyObject] = []
 
@@ -10,6 +10,7 @@ enum UISelfTest {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             switch mode {
             case "selftest": selfTest()
+            case "widgets": widgetsSelfTest(statusMenu)
             case "onboarding": Onboarding.show()
             case "swatches": swatches()
             case "menu": openMenu(statusMenu)
@@ -86,6 +87,107 @@ enum UISelfTest {
                 NSApp.terminate(nil)
             }
         }
+    }
+
+    /// 1.1 checks: multi-edge layout, adding widgets / groups, link validation, export → import round trip,
+    /// and the status menu's Yerleşim / Eklenti ekle submenus. Prints PASS/FAIL lines, then quits.
+    private static func widgetsSelfTest(_ statusMenu: StatusMenu) {
+        var failures = 0
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            if !ok { failures += 1 }
+            log("\(ok ? "PASS" : "FAIL") \(name)\(detail.isEmpty ? "" : " — \(detail)")")
+        }
+        func edges() -> String { EdgeLayout.enabledEdges.map(\.rawValue).sorted().joined(separator: ",") }
+
+        // Layout: start from left only, add top and right, refuse turning the last one off.
+        ConfigStore.shared.update { s in for i in s.docks.indices { s.docks[i].enabled = s.docks[i].edge == .left } }
+        if !EdgeLayout.enabledEdges.contains(.left) { EdgeLayout.set(.left, on: true) }
+        check("start left", edges() == "left", edges())
+        EdgeLayout.toggle(.top)
+        EdgeLayout.toggle(.right)
+        check("left+top+right", edges() == "left,right,top", edges())
+        EdgeLayout.toggle(.left)
+        EdgeLayout.toggle(.top)
+        check("right only", edges() == "right", edges())
+        let refused = !EdgeLayout.set(.right, on: false)
+        check("last edge refused", refused && edges() == "right", edges())
+        let layoutMenu = StatusMenu.layoutMenu(target: statusMenu, action: #selector(NSObject.description))
+        let rows = layoutMenu.items.map { "\($0.title):\($0.state == .on ? "on" : "off"):\($0.isEnabled ? "enabled" : "disabled")" }
+        check("menu locks last edge", rows.contains { $0.hasSuffix(":on:disabled") } && rows.filter { $0.contains(":on:") }.count == 1,
+              rows.joined(separator: " "))
+        EdgeLayout.set(.left, on: true)
+        EdgeLayout.set(.right, on: false)
+        check("back to left", edges() == "left", edges())
+
+        // Adding: widgets go before a trailing shelf.
+        let dockID = WidgetActions.defaultDockID()
+        UIActions.addShelf(to: dockID)
+        WidgetActions.addWidget(.clock, to: dockID)
+        WidgetActions.addWidget(.link, options: ["url": WidgetActions.normalizedLink("apple.com") ?? ""], to: dockID)
+        WidgetActions.addRunningApps(to: dockID)
+        WidgetActions.addGroup(name: "Araçlar", apps: [URL(fileURLWithPath: "/System/Applications/Calculator.app"),
+                                                     URL(fileURLWithPath: "/System/Applications/Notes.app")], to: dockID)
+        let items = ConfigStore.shared.settings.docks.first { $0.id == dockID }?.items ?? []
+        let kinds = items.map { $0.kind == .widget ? "widget:\($0.widget!.type.rawValue)" : $0.kind.rawValue }
+        check("added in order, shelf last", kinds.suffix(5) == ["widget:clock", "widget:link", "runningApps", "group", "shelf"],
+              kinds.joined(separator: " "))
+        let group = items.last { $0.kind == .group }
+        check("group children", group?.customName == "Araçlar" && group?.children?.map(\.kind) == [.app, .app],
+              group?.children?.map(\.path).joined(separator: ",") ?? "nil")
+        check("running apps flagged", WidgetActions.hasRunningApps(dockID))
+
+        // Link validation.
+        let links: [(String, String?)] = [("apple.com", "https://apple.com"), ("  http://x.org/a ", "http://x.org/a"),
+                                          ("https://www.ntv.com.tr", "https://www.ntv.com.tr"), ("merhaba", nil),
+                                          ("iki kelime.com", nil), ("ftp://x.org", nil), ("", nil)]
+        for (raw, want) in links {
+            let got = WidgetActions.normalizedLink(raw)
+            check("link \"\(raw)\"", got == want, got ?? "nil")
+        }
+        if let link = items.first(where: { $0.widget?.type == .link })?.widget {
+            check("link summary", WidgetOptionText.summary(link) == "apple.com", WidgetOptionText.summary(link))
+        }
+        check("timer summary", WidgetOptionText.summary(WidgetSpec(type: .timer, options: ["minutes": "50", "break": "10"]))
+              == L("50 dk · mola 10 dk", "50 min · 10 min break"))
+
+        // Export → change → import restores, and keeps a backup copy.
+        do {
+            let exported = try SettingsBackup.exportData()
+            let before = ConfigStore.shared.settings
+            ConfigStore.shared.update { s in s.docks = []; s.motionSpeed = .slow; s.showBadges = !before.showBadges }
+            guard case .success(let decoded) = SettingsBackup.decode(exported) else { check("decode export", false); throw CocoaError(.coderReadCorrupt) }
+            let result = SettingsBackup.apply(decoded)
+            let after = ConfigStore.shared.settings
+            check("import restores docks", after.docks.map(\.id) == before.docks.map(\.id) && after.docks.first?.items.count == before.docks.first?.items.count)
+            check("import restores options", after.motionSpeed == before.motionSpeed && after.showBadges == before.showBadges)
+            if case .success(let backup) = result {
+                let data = (try? Data(contentsOf: backup)) ?? Data()
+                let saved = try? JSONDecoder().decode(AppSettings.self, from: data)
+                check("backup file", saved?.docks.isEmpty == true && saved?.motionSpeed == .slow, backup.lastPathComponent)
+            } else {
+                check("backup file", false, "\(result)")
+            }
+            let reexported = try SettingsBackup.exportData()
+            check("round trip identical", reexported == exported, "\(exported.count) vs \(reexported.count) bytes")
+        } catch {
+            check("export/import", false, "\(error)")
+        }
+        if case .success = SettingsBackup.decode(Data("{}".utf8)) { check("rejects {}", false) } else { check("rejects {}", true) }
+        if case .success = SettingsBackup.decode(Data("not json".utf8)) { check("rejects garbage", false) } else { check("rejects garbage", true) }
+
+        // Status menu: Eklenti ekle lists every library entry.
+        statusMenu.menuNeedsUpdate(statusMenu.statusMenu)
+        let top = statusMenu.statusMenu.items.map(\.title)
+        log("menu: " + top.filter { !$0.isEmpty }.joined(separator: " | "))
+        let widgetSub = statusMenu.statusMenu.items.first { $0.submenu != nil && $0.title == L("Eklenti ekle", "Add Widget") }?.submenu
+        let subTitles = widgetSub?.items.map(\.title).filter { !$0.isEmpty } ?? []
+        log("eklenti ekle: " + subTitles.joined(separator: " | "))
+        check("widget submenu complete", subTitles.count >= WidgetRegistry.catalog.count + 3)
+        log("signing ad-hoc: \(SigningInfo.isAdHoc)")
+
+        ConfigStore.shared.saveNow()
+        log(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
+        NSApp.terminate(nil)
     }
 
     /// RIHTIM_SETTINGS_SCROLL=bottom scrolls the settings form down (screenshots of long tabs).

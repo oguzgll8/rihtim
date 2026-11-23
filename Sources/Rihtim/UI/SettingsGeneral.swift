@@ -151,7 +151,8 @@ struct EdgeLayoutPicker: View {
             ForEach([DockEdge.left, .right, .top, .bottom], id: \.self) { e in
                 let on = enabled.contains(e)
                 let locked = on && enabled.count == 1
-                Button { EdgeLayout.set(e, on: !on) } label: {
+                // The last edge stays clickable-looking (a faded "Sol" would read as off): it just beeps.
+                Button { if locked { NSSound.beep() } else { EdgeLayout.set(e, on: !on) } } label: {
                     VStack(spacing: 4) {
                         ZStack(alignment: .topTrailing) {
                             EdgeGlyph(edge: e, selected: on)
@@ -171,13 +172,12 @@ struct EdgeLayoutPicker: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(locked)
-                .opacity(locked ? 0.85 : 1)
                 .help(locked ? L("En az bir kenar açık kalmalı.", "At least one edge must stay on.")
                              : (on ? L("\(EdgeLayout.title(e)) kenardaki dock'u kapat", "Turn off the \(EdgeLayout.title(e).lowercased()) dock")
                                    : L("\(EdgeLayout.title(e)) kenara dock aç", "Turn on a dock on the \(EdgeLayout.title(e).lowercased()) edge")))
                 .accessibilityLabel(EdgeLayout.title(e))
                 .accessibilityAddTraits(on ? .isSelected : [])
+                .accessibilityHint(locked ? L("En az bir kenar açık kalmalı.", "At least one edge must stay on.") : "")
             }
         }
     }

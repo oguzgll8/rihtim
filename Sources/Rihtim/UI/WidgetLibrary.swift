@@ -224,7 +224,7 @@ struct WidgetLibraryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 targetBar
-                section(L("Eklentiler", "Widgets"), LibraryEntry.widgets)
+                section(L("Canlı eklentiler", "Live widgets"), LibraryEntry.widgets)
                 section(L("Uygulamalar", "Apps"), LibraryEntry.apps)
                 Text(L("Eklediklerin Dock'lar sekmesinde listelenir; ayarlarını oradan değiştirir, sürükleyerek sıralarsın.",
                        "What you add appears in the Docks tab, where you can change its options and drag to reorder."))
@@ -333,7 +333,7 @@ struct LibraryCard: View {
             addButton
         }
         .padding(12)
-        .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 84, maxHeight: .infinity, alignment: .topLeading)
         .background(CardBackground(highlighted: hovering))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)

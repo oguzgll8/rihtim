@@ -105,7 +105,7 @@ struct AboutSettingsView: View {
             }
             .padding(.top, 8)
 
-            if SigningInfo.isAdHoc || ProcessInfo.processInfo.environment["RIHTIM_UI_SHOW_SIGNING"] == "1" {
+            if SigningInfo.isAdHoc || (UIActions.isDryRun && ProcessInfo.processInfo.environment["RIHTIM_UI_SHOW_SIGNING"] == "1") {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "lock.shield")
                         .font(.system(size: 18))
