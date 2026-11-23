@@ -88,6 +88,56 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
+# Now-playing helper (Vendor/mediaremote-adapter, BSD-3): a small framework that /usr/bin/perl loads
+# to read MediaRemote. Bundled, never linked. Missing vendor dir → the music widget uses its fallback.
+ADAPTER_SRC="$ROOT/Vendor/mediaremote-adapter"
+if [[ -f "$ADAPTER_SRC/bin/mediaremote-adapter.pl" ]]; then
+    echo "▸ mediaremote-adapter"
+    FW="$APP/Contents/Frameworks/MediaRemoteAdapter.framework"
+    mkdir -p "$FW/Versions/A/Resources"
+    ARCH_FLAGS=()
+    for arch in $ARCHS; do ARCH_FLAGS+=(-arch "$arch"); done
+    ADAPTER_M=()
+    while IFS= read -r f; do ADAPTER_M+=("$f"); done < <(find "$ADAPTER_SRC/src/adapter" "$ADAPTER_SRC/src/private" "$ADAPTER_SRC/src/utility" -name '*.m' | sort)
+    clang -dynamiclib -fobjc-arc -fvisibility=default -O2 "${ARCH_FLAGS[@]}" -mmacosx-version-min=14.0 \
+        -I"$ADAPTER_SRC/include" -I"$ADAPTER_SRC/src" "${ADAPTER_M[@]}" \
+        -framework Foundation -framework AppKit -framework UniformTypeIdentifiers \
+        -install_name @rpath/MediaRemoteAdapter.framework/MediaRemoteAdapter \
+        -o "$FW/Versions/A/MediaRemoteAdapter"
+    cat > "$FW/Versions/A/Resources/Info.plist" <<FWPLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.rihtim.app.MediaRemoteAdapter</string>
+    <key>CFBundleName</key>
+    <string>MediaRemoteAdapter</string>
+    <key>CFBundleExecutable</key>
+    <string>MediaRemoteAdapter</string>
+    <key>CFBundlePackageType</key>
+    <string>FMWK</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.8.0</string>
+    <key>CFBundleVersion</key>
+    <string>0.8.0</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+</dict>
+</plist>
+FWPLIST
+    ln -sfn A "$FW/Versions/Current"
+    ln -sfn Versions/Current/MediaRemoteAdapter "$FW/MediaRemoteAdapter"
+    ln -sfn Versions/Current/Resources "$FW/Resources"
+    cp "$ADAPTER_SRC/bin/mediaremote-adapter.pl" "$APP/Contents/Resources/mediaremote-adapter.pl"
+    # Inner code first; the app signature below then seals it.
+    ADAPTER_SIGN="-"
+    if security find-identity -v -p codesigning 2>/dev/null | grep -q "\"${SIGN_ID:-Rihtim Imza}\""; then ADAPTER_SIGN="${SIGN_ID:-Rihtim Imza}"; fi
+    codesign --force -s "$ADAPTER_SIGN" "$FW"
+else
+    echo "▸ mediaremote-adapter yok (Vendor/mediaremote-adapter), atlandı; müzik eklentisi yedek modda çalışır"
+fi
+
 echo "▸ Simge"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
