@@ -18,7 +18,7 @@ enum DockDebug {
         guard let dir = ProcessInfo.processInfo.environment["RIHTIM_CONFIG_DIR"], !dir.isEmpty, observer == nil else { return }
         let o = DebugObserver()
         observer = o
-        let names = ["reveal", "hide", "toggle", "simulateWake", "simulateScreenChange", "dump", "pin", "unpin", "hold", "hover", "set", "fullscreenCheck"]
+        let names = ["reveal", "hide", "toggle", "simulateWake", "simulateScreenChange", "dump", "pin", "unpin", "hold", "hover", "set", "fullscreenCheck", "preset"]
         for n in names {
             DistributedNotificationCenter.default().addObserver(o, selector: #selector(DebugObserver.handle(_:)),
                                                                 name: Notification.Name("com.rihtim.debug." + n),
@@ -43,6 +43,7 @@ enum DockDebug {
         case "hover":
             if let c = docks.first, let f = Double(arg ?? "") { c.view.debugHover(fraction: CGFloat(f)) }
         case "set": applySet(arg ?? "")
+        case "preset": if let p = EdgePreset(rawValue: arg ?? "") { p.apply() }
         default: break
         }
         // Report after animations settle.

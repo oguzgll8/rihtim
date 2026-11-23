@@ -17,6 +17,16 @@ if args.contains("--selftest-tidy"), DesktopTidy.testDir("RIHTIM_TEST_DESKTOP") 
     exit(0)
 }
 
+// Isolated self-test: apply every layout preset (regression for the "Sol ve sağ" crash).
+if args.contains("--selftest-preset"), ProcessInfo.processInfo.environment["RIHTIM_CONFIG_DIR"] != nil {
+    ConfigStore.shared.load()
+    for p in [EdgePreset.both, .left, .right, .both, .left] {
+        p.apply()
+        print(p.rawValue, "→", ConfigStore.shared.settings.docks.map { "\($0.name):\($0.edge.rawValue):\($0.enabled)" })
+    }
+    exit(0)
+}
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

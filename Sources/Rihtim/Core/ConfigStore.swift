@@ -33,7 +33,11 @@ final class ConfigStore {
     }
 
     func update(_ change: (inout AppSettings) -> Void) {
-        change(&settings)
+        // Mutate a copy: code inside `change` may read `ConfigStore.shared.settings` (e.g. L() reads the
+        // language). Passing `&settings` directly makes that a Swift exclusivity violation → crash.
+        var next = settings
+        change(&next)
+        settings = next
         scheduleSave()
         NotificationCenter.default.post(name: .rihtimSettingsChanged, object: nil)
     }
