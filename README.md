@@ -30,5 +30,9 @@ scripts/install.sh    # ~/Applications'a kurar ve açar
 scripts/package.sh    # dist/Rihtim-<sürüm>.zip
 ```
 
+## Üçüncü taraf / Third-party
+- [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) (v0.8.0, BSD-3-Clause, © Jonas van den Berg ve katkıda bulunanlar): Müzik eklentisi çalan şarkıyı ve kontrolleri bununla okur. Kaynağı `Vendor/mediaremote-adapter` içinde, lisansı `Vendor/mediaremote-adapter/LICENSE`.
+  *Used by the Music widget to read now-playing info and send play/pause/next/previous. Source and license in `Vendor/mediaremote-adapter`.*
+
 ## Lisans
 MIT
