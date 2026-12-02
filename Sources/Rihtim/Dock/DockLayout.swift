@@ -206,6 +206,12 @@ struct DockGeometry {
     /// swallow their clicks); a pointer watcher looks at the band instead while the dock is hidden.
     var triggerUsesWatcher: Bool
 
+    /// Pointer keeps a shown dock out: over the dock, or anywhere on its trigger (otherwise a pointer
+    /// resting on the trigger past the dock's end would slide it in, hide it, and slide it in again).
+    func keepsOpen(_ p: NSPoint) -> Bool {
+        hotZone.contains(p) || triggerFrame.insetBy(dx: -2, dy: -2).contains(p)
+    }
+
     /// `u` (distance from the dock's start end) → along-axis screen coordinate.
     func screenAlong(_ u: CGFloat) -> CGFloat { metrics.vertical ? alongMax - u : alongMin + u }
 
@@ -236,14 +242,17 @@ struct DockGeometry {
         let tol: CGFloat = 4
         let hotExtra = m.magnify ? m.magnifyCrossExtra * 0.6 : 0
         let trigThick: CGFloat = 2
-        // Trigger span: the dock's span ± 40, kept inside the visible frame (not over the menu bar or
-        // the macOS Dock) and `cornerInset` away from every corner, so triggers of adjacent edges
-        // never overlap and hot corners keep working.
+        // Trigger span, kept inside the visible frame (not over the menu bar or the macOS Dock) and
+        // `cornerInset` away from every corner, so triggers of adjacent edges never overlap and hot
+        // corners keep working. Edges with their own strip window use the whole edge (the pointer
+        // may reach it anywhere); edges shared with the menu bar / macOS Dock keep the dock's span
+        // ± 40 so normal menu-bar use doesn't slide the dock in.
+        let watcher = m.edge == .top || m.edge == DockScreens.nativeDockEdge
         let cornerInset: CGFloat = 20
         let lo = m.vertical ? max(vf.minY, sf.minY + cornerInset) : max(vf.minX, sf.minX + cornerInset)
         let hi = m.vertical ? min(vf.maxY, sf.maxY - cornerInset) : min(vf.maxX, sf.maxX - cornerInset)
-        let tA0 = min(max(lo, a0 - 40), hi)
-        let tA1 = max(min(hi, a1 + 40), tA0)
+        let tA0 = watcher ? min(max(lo, a0 - 40), hi) : lo
+        let tA1 = watcher ? max(min(hi, a1 + 40), tA0) : max(hi, lo)
         switch m.edge {
         case .left:
             bg = NSRect(x: vf.minX + gap, y: a0, width: t, height: a1 - a0)
@@ -275,7 +284,6 @@ struct DockGeometry {
         var minPanel = panel
         if m.vertical { minPanel.origin.y = a0 - need; minPanel.size.height = a1 - a0 + 2 * need }
         else { minPanel.origin.x = a0 - need; minPanel.size.width = a1 - a0 + 2 * need }
-        let watcher = m.edge == .top || m.edge == DockScreens.nativeDockEdge
         return DockGeometry(metrics: m, screenFrame: sf, visibleFrame: vf, alongMin: alongMin, alongMax: alongMax,
                             panelFrame: panel.integral, bgFrame: bg, overflow: overflow, hotZone: hot, triggerFrame: trig,
                             minPanelFrame: minPanel, triggerUsesWatcher: watcher)

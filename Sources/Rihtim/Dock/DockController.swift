@@ -42,6 +42,12 @@ final class DockController {
     /// Pointer watcher for edges without a trigger window (see `DockGeometry.triggerUsesWatcher`).
     private var edgeWatch: [Any] = []
     private var peeks: [UUID: DockPeekPanel] = [:]
+    /// The running hide came from the auto-hide timer: the pointer coming back turns it around.
+    private var reversibleHide = false
+    /// While fullscreen-suppressed: re-checks when the pointer reaches this dock's edge, so a missed
+    /// "fullscreen ended" moment (no app/space notification afterwards) can't keep the dock away.
+    private var fullscreenWatch: [Any] = []
+    private var lastFullscreenCheck = Date.distantPast
     private(set) var badgesEnabled: Bool
 
     /// Global settings that change how the dock is drawn.
@@ -88,7 +94,7 @@ final class DockController {
     }
 
     func teardown() {
-        cancelReveal(); cancelHide(); removeMonitors(); removeEdgeWatch(); cancelSticky()
+        cancelReveal(); cancelHide(); removeMonitors(); removeEdgeWatch(); removeFullscreenWatch(); cancelSticky()
         animGen += 1
         visibility = .hidden
         removePeeks()
@@ -211,6 +217,7 @@ final class DockController {
 
     func reveal(animated: Bool = true) {
         cancelReveal()
+        reversibleHide = false
         guard !suppressed, geometry != nil else { return }
         if isShown { cancelHide(); if autoHideActive { installMonitors() }; return }
         // Apps launched/quit while hidden: rebuild the open-apps section before sliding in.
@@ -242,6 +249,7 @@ final class DockController {
             self.reconcile()
         }
         guard animated else { done(); return }
+        settleIfStuck(gen, done)
         if reduceMotion {
             view.slider.setFrameOrigin(.zero)
             NSAnimationContext.runAnimationGroup({ ctx in
@@ -256,7 +264,7 @@ final class DockController {
 
     func hide(animated: Bool = true) {
         cancelHide(); cancelReveal(); cancelSticky()
-        guard isShown else { return }
+        guard isShown else { reversibleHide = false; return }
         visibility = .hiding
         sticky = false
         animGen += 1
@@ -269,6 +277,7 @@ final class DockController {
             self.reconcile()
         }
         guard animated else { done(); return }
+        settleIfStuck(gen, done)
         if reduceMotion {
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.2 * motionFactor
@@ -276,6 +285,16 @@ final class DockController {
             }, completionHandler: done)
         } else {
             slide(to: view.hiddenOffset(), revealing: false, completion: done)
+        }
+    }
+
+    /// Safety net: if an animation's completion never arrives (window server hiccup, display sleep
+    /// mid-slide), finish the transition anyway instead of staying half-shown / half-hidden.
+    private func settleIfStuck(_ gen: Int, _ done: @escaping () -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0 * motionFactor + 0.5) { [weak self] in
+            guard let self, gen == self.animGen, self.visibility == .showing || self.visibility == .hiding else { return }
+            NSLog("Rıhtım: dock “\(self.def.name)” animation did not finish; settling \(self.visibility)")
+            done()
         }
     }
 
@@ -316,6 +335,7 @@ final class DockController {
     private func enterHidden() {
         animGen += 1
         visibility = .hidden
+        reversibleHide = false
         sticky = false
         cancelSticky()
         panel.orderOut(nil)
@@ -340,11 +360,12 @@ final class DockController {
 
     private func showTriggerIfNeeded() {
         if autoHideActive && !suppressed && visibility == .hidden {
+            // The pointer watcher runs on every edge: on strip edges it backs up the strip (another
+            // app's window above it, a missed mouseEntered) at no extra cost (one monitor per dock).
+            installEdgeWatch()
             if geometry?.triggerUsesWatcher == true {
                 trigger.orderOut(nil)
-                installEdgeWatch()
             } else {
-                removeEdgeWatch()
                 trigger.orderFrontRegardless()
             }
         } else {
@@ -353,7 +374,7 @@ final class DockController {
         }
     }
 
-    // MARK: Edge watcher (top edge / the macOS Dock's edge)
+    // MARK: Edge watcher (top edge / the macOS Dock's edge; backup on strip edges)
 
     /// Only mouse-move events, only while hidden: zero cost while the pointer is still.
     private func installEdgeWatch() {
@@ -380,7 +401,7 @@ final class DockController {
         // very last pixel row/column counts.
         let band = g.metrics.vertical ? g.triggerFrame.insetBy(dx: -2, dy: 0) : g.triggerFrame.insetBy(dx: 0, dy: -2)
         if band.contains(NSEvent.mouseLocation) {
-            scheduleReveal(delay: watchDelay)
+            scheduleReveal(delay: g.triggerUsesWatcher ? watchDelay : nil)
         } else {
             cancelReveal()
         }
@@ -479,7 +500,7 @@ final class DockController {
         guard !suppressed, let g = geometry else { return }
         cancelHide(); cancelReveal()
         animGen += 1
-        if !autoHideActive || (isShown && (sticky || g.hotZone.contains(NSEvent.mouseLocation))) {
+        if !autoHideActive || (isShown && (sticky || g.keepsOpen(NSEvent.mouseLocation))) {
             visibility = .shown
             view.slider.setFrameOrigin(.zero)
             panel.alphaValue = 1
@@ -495,8 +516,12 @@ final class DockController {
     // MARK: Pointer
 
     private func evaluateMouse() {
+        if visibility == .hiding, reversibleHide, let g = geometry, g.keepsOpen(NSEvent.mouseLocation) {
+            reveal()   // pointer came back while the dock was sliding away
+            return
+        }
         guard autoHideActive, isShown, let g = geometry else { return }
-        if g.hotZone.contains(NSEvent.mouseLocation) {
+        if g.keepsOpen(NSEvent.mouseLocation) {
             visitedSinceReveal = true
             cancelHide()
             return
@@ -517,10 +542,11 @@ final class DockController {
 
     private func hideTimerFired() {
         guard autoHideActive, isShown, let g = geometry else { return }
-        if g.hotZone.contains(NSEvent.mouseLocation) { return }
+        if g.keepsOpen(NSEvent.mouseLocation) { return }
         if isHeld { return }                       // the next pointer move or hold release re-evaluates
         if sticky && !visitedSinceReveal { return }
         hide()
+        reversibleHide = visibility == .hiding
     }
 
     private func cancelHide() { hideWork?.cancel(); hideWork = nil }
@@ -595,7 +621,7 @@ final class DockController {
             self.stickyWork = nil
             guard self.sticky, !self.visitedSinceReveal, self.isShown else { return }
             self.sticky = false
-            guard let g = self.geometry, !g.hotZone.contains(NSEvent.mouseLocation), !self.isHeld else { return }
+            guard let g = self.geometry, !g.keepsOpen(NSEvent.mouseLocation), !self.isHeld else { return }
             self.hide()
         }
         stickyWork = w
@@ -624,9 +650,12 @@ final class DockController {
 
     func updateFullscreen() {
         guard let s = screen, !screenMissing else { return }
+        lastFullscreenCheck = Date()
         let fs = def.hideInFullscreen && DockScreens.frontmostIsFullscreen(on: s)
         guard fs != fullscreenSuppressed else { return }
         fullscreenSuppressed = fs
+        NSLog("Rıhtım: dock “\(def.name)” \(fs ? "hidden for fullscreen" : "back after fullscreen")")
+        if fs { installFullscreenWatch() } else { removeFullscreenWatch() }
         if fs {
             forceHidden()
         } else if autoHideActive {
@@ -635,6 +664,24 @@ final class DockController {
         } else {
             reveal()
         }
+    }
+
+    private func installFullscreenWatch() {
+        guard fullscreenWatch.isEmpty else { return }
+        let handler: () -> Void = { [weak self] in
+            guard let self, self.fullscreenSuppressed, let g = self.geometry,
+                  g.triggerFrame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation),
+                  Date().timeIntervalSince(self.lastFullscreenCheck) > 0.5 else { return }
+            self.updateFullscreen()
+        }
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged]
+        if let g = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { _ in handler() }) { fullscreenWatch.append(g) }
+        if let l = NSEvent.addLocalMonitorForEvents(matching: mask, handler: { e in handler(); return e }) { fullscreenWatch.append(l) }
+    }
+
+    private func removeFullscreenWatch() {
+        for m in fullscreenWatch { NSEvent.removeMonitor(m) }
+        fullscreenWatch.removeAll()
     }
 
     // MARK: Item actions

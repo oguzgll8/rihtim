@@ -145,11 +145,16 @@ final class DockManager {
 
     func checkFullscreen() {
         for c in controllers.values { c.updateFullscreen() }
-        // Fullscreen transitions animate; look again once they have settled.
+        // Fullscreen transitions animate (exiting can take longer than a second); look again once
+        // they have settled.
         fullscreenFollowUp?.cancel()
         let w = DispatchWorkItem { [weak self] in self?.controllers.values.forEach { $0.updateFullscreen() } }
         fullscreenFollowUp = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self, weak w] in
+            guard let w, !w.isCancelled else { return }
+            self?.controllers.values.forEach { $0.updateFullscreen() }
+        }
     }
 
     /// Launch / quit / activation: coalesced (several notifications often arrive together).
