@@ -5,7 +5,9 @@ Mac için ücretsiz, açık kaynak ek dock. Masaüstündeki klasörlerini ekran�
 *Free, open-source extra dock for macOS. Keeps your folders, files and apps on any screen edge with real macOS icons.*
 
 ## Neler var
-- **Masaüstünü temizle:** masaüstündeki klasör ve dosyaları dock'a sürükle; masaüstünden kalkıp ev klasöründeki **Rıhtım** klasörüne taşınır. Dock'ta sağ tık → **Masaüstüne geri koy** ile geri gelir. Hiçbir şey silinmez.
+- **Masaüstünü temizle:** masaüstündeki klasör ve dosyaları dock'a sürükle; masaüstünden kalkıp ev klasöründeki **Rıhtım** klasörüne taşınır. Dock'ta sağ tık → **Masaüstüne geri koy** ile geri gelir; ya da simgeyi dock'tan masaüstüne sürükleyip bırak, dosya masaüstüne döner ve dock'tan kalkar. Sağ tıktaki **Dock'tan kaldır (Rıhtım klasöründe kalsın)** ise yalnız dock'tan kaldırır, dosya Rıhtım klasöründe durur. Taşımayı Ayarlar › Masaüstü'nden kapatabilirsin. Hiçbir şey silinmez.
+- **Masaüstü simgelerini gizle:** Ayarlar › Masaüstü'nden aç; dosyaların masaüstünde kalır, yalnız simgeleri görünmez. Açıp kapatırken Finder kısa bir süre yeniden başlar, açık Finder pencereleri yeniden açılır. Kapatınca simgeler geri gelir.
+- **Yolu kopyala:** dock'taki bir öğeye ya da klasörün içindeki bir dosyaya sağ tıkla, tam yolunu panoya kopyala.
 - **Klasörün içi:** klasöre tıkla, içi gerçek simgeler ve küçük önizlemelerle açılsın. İçinde ara, alt klasöre gir, boşlukla Hızlı Bakış, sürükle-bırak.
 - **Dosya ara (⌥⌘F):** dock'taki tüm klasörlerde yazdıkça bulur.
 - **Raf:** dosyaları geçici olarak bırak, sonra istediğin yere sürükle.
@@ -18,14 +20,15 @@ Mac için ücretsiz, açık kaynak ek dock. Masaüstündeki klasörlerini ekran�
 - **Hareket:** yaylı, yumuşak açılış; Hızlı / Standart / Yavaş. Kısayolla açılan dock birkaç saniye sonra kendiliğinden saklanır.
 - **Yedek:** ayarlarını dışa aktar, başka Mac'te içe aktar. Raftan AirDrop ve Paylaş.
 - **Görünüm:** cam, düz ya da saydam arka plan, açık/koyu tema, simge boyutu, etiketler, büyütme.
-- **Az izin:** ekran kaydı, erişilebilirlik ya da tam disk erişimi gerekmez. Masaüstünden ilk taşımada macOS bir kez Masaüstü erişimini sorar. Boştayken işlemci kullanmaz.
+- **Az izin:** ekran kaydı, erişilebilirlik ya da tam disk erişimi gerekmez. Masaüstünden ilk taşımada macOS bir kez Masaüstü erişimini sorar. Boştayken neredeyse hiç işlemci kullanmaz; okunmamış rozetleri açıksa, dock ekrandayken 10 saniyede bir küçük bir kontrol yapar.
 - **Kalıcı izin:** kaynaktan derliyorsan `scripts/make-signing-identity.sh` betiğini bir kez çalıştır; güncellemelerde izinler yeniden sorulmaz.
 - Türkçe ve İngilizce.
 
 ## Kurulum
-1. `Rihtim-1.1.4.zip` dosyasını aç, **Rıhtım** uygulamasını **Uygulamalar** klasörüne sürükle.
-2. İlk açılışta uygulamaya **sağ tıkla → Aç** (uygulama Apple'a ücretli kayıtlı olmadığı için macOS bir kez sorar).
-3. Sol kenarda boş bir dock hazır. Masaüstündeki bir klasörü ekranın sol kenarına sürükle: dock açılır, bırakınca eklenir.
+1. `Rihtim-1.1.5.zip` dosyasını aç, **Rıhtım** uygulamasını **Uygulamalar** klasörüne sürükle.
+2. Uygulamayı açmayı dene. Uygulama Apple'a ücretli kayıtlı olmadığı için macOS açmaz ve uyarı gösterir; **Bitti**'ye bas.
+3. **Sistem Ayarları › Gizlilik ve Güvenlik**'e git, aşağıda Rıhtım için çıkan **Yine de Aç** düğmesine bas ve onayla (macOS 15 ve sonrası). Bu yalnız ilk açılışta bir kez gerekir. macOS 14'te bunun yerine uygulamaya **sağ tıkla → Aç** yeter.
+4. Sol kenarda boş bir dock hazır. Masaüstündeki bir klasörü ekranın sol kenarına sürükle: dock açılır, bırakınca eklenir.
 
 Kısayollar: **⌥⌘D** dock'u göster/gizle, **⌥⌘F** dosya ara. Ayarlar menü çubuğundaki simgede.
 

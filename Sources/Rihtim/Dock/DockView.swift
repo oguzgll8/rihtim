@@ -151,6 +151,8 @@ final class DockView: NSView, NSDraggingSource {
     }
 
     private func rebuildCells(running apps: [NSRunningApplication]) {
+        // Stored cell indices go stale when the cells change (e.g. an app quits while the mouse is down).
+        let draggedID = dragSourceIndex.flatMap { cells.indices.contains($0) ? cells[$0].itemID : nil }
         var old: [UUID: DockItemCell] = [:]
         var oldRunning: [pid_t: DockItemCell] = [:]
         var search: DockItemCell?
@@ -196,6 +198,9 @@ final class DockView: NSView, NSDraggingSource {
         }
         runningPIDs = hasRunningSection ? apps.map(\.processIdentifier) : []
         hoverIndex = nil
+        pressIndex = nil
+        dropTargetIndex = nil
+        dragSourceIndex = draggedID.flatMap { id in cells.firstIndex { $0.itemID == id } }
         reparentCells()
         updateBadges()
         controller.map { applyAppBadges(DockBadgeMonitor.shared.labels(enabled: $0.badgesEnabled)) }
@@ -559,7 +564,7 @@ final class DockView: NSView, NSDraggingSource {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let i = pressIndex, dragSourceIndex == nil else { return }
+        guard let i = pressIndex, cells.indices.contains(i), dragSourceIndex == nil else { return }
         let p = convert(event.locationInWindow, from: nil)
         guard hypot(p.x - mouseDownPoint.x, p.y - mouseDownPoint.y) > 5 else { return }
         let c = cells[i]
@@ -572,6 +577,7 @@ final class DockView: NSView, NSDraggingSource {
     override func mouseUp(with event: NSEvent) {
         guard let i = pressIndex else { return }
         pressIndex = nil
+        guard cells.indices.contains(i) else { return }
         let c = cells[i]
         c.pressed = false
         let p = convert(event.locationInWindow, from: nil)
@@ -750,7 +756,7 @@ final class DockView: NSView, NSDraggingSource {
         let p = convert(sender.draggingLocation, from: nil)
         let internalRef = internalID(sender)
         let urls = internalRef == nil ? fileURLs(sender) : []
-        let target = dropTargetIndex
+        let target = dropTargetIndex.flatMap { cells.indices.contains($0) ? $0 : nil }
         // Items index (excluding a dragged source cell) where a new item goes.
         let insertion: Int = {
             let cellIdx = gapCell ?? insertionCell(at: p)
