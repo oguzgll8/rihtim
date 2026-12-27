@@ -156,6 +156,8 @@ struct DockDef: Codable, Identifiable {
     var hideInFullscreen: Bool = true
     /// Position along the edge, 0 = start (top/left), 0.5 = centered, 1 = end.
     var position: Double = 0.5
+    /// Look of this dock only; nil fields follow the global settings.
+    var style = DockStyle()
 
     init(name: String, edge: DockEdge = .left, items: [DockItem] = []) {
         self.name = name
@@ -175,7 +177,26 @@ struct DockDef: Codable, Identifiable {
         iconSize = try c.decodeIfPresent(Double.self, forKey: .iconSize) ?? 52
         hideInFullscreen = try c.decodeIfPresent(Bool.self, forKey: .hideInFullscreen) ?? true
         position = try c.decodeIfPresent(Double.self, forKey: .position) ?? 0.5
+        style = try c.decodeIfPresent(DockStyle.self, forKey: .style) ?? DockStyle()
     }
+}
+
+/// Per-dock look. Every field is optional: nil = use the global setting / theme default.
+struct DockStyle: Codable, Hashable {
+    var background: BackgroundStyle?
+    /// "#RRGGBB"
+    var tint: String?
+    /// Strength of the background fill, 0…1.
+    var opacity: Double?
+    var cornerRadius: Double?
+}
+
+/// A named set of docks ("İş", "Ev"…). `AppSettings.docks` is always the live set; the active
+/// profile's stored copy is refreshed when switching away (see Core/Profiles.swift).
+struct DockProfile: Codable, Identifiable {
+    var id = UUID()
+    var name: String
+    var docks: [DockDef]
 }
 
 enum AppearanceMode: String, Codable, CaseIterable { case system, light, dark }
@@ -193,6 +214,8 @@ struct HotKeyDef: Codable, Equatable {
 }
 
 struct AppSettings: Codable {
+    /// 2: a missing hot key means "cleared by the user" (older files: use the default).
+    var schemaVersion = 2
     var docks: [DockDef] = []
     var appearance: AppearanceMode = .system
     var background: BackgroundStyle = .glass
@@ -207,6 +230,10 @@ struct AppSettings: Codable {
     var toggleHotKey: HotKeyDef? = HotKeyDef(keyCode: 2, modifiers: 0x0100 | 0x0800)
     /// Search across dock folders. Default ⌥⌘F (keyCode 3 = F).
     var searchHotKey: HotKeyDef? = HotKeyDef(keyCode: 3, modifiers: 0x0100 | 0x0800)
+    /// Switch to the next profile. No default.
+    var profileHotKey: HotKeyDef?
+    var profiles: [DockProfile] = []
+    var activeProfileID: UUID?
     var launchAtLogin: Bool = false
     /// Whether Rıhtım has turned off Finder desktop icons (so it can restore them).
     var hideDesktopIcons: Bool = false
@@ -228,6 +255,7 @@ struct AppSettings: Codable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = AppSettings()
+        let cleared = (try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 1) >= 2
         docks = try c.decodeIfPresent([DockDef].self, forKey: .docks) ?? d.docks
         appearance = try c.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? d.appearance
         background = try c.decodeIfPresent(BackgroundStyle.self, forKey: .background) ?? d.background
@@ -236,8 +264,11 @@ struct AppSettings: Codable {
         magnification = try c.decodeIfPresent(Bool.self, forKey: .magnification) ?? d.magnification
         revealDelay = try c.decodeIfPresent(Double.self, forKey: .revealDelay) ?? d.revealDelay
         hideDelay = try c.decodeIfPresent(Double.self, forKey: .hideDelay) ?? d.hideDelay
-        toggleHotKey = try c.decodeIfPresent(HotKeyDef.self, forKey: .toggleHotKey) ?? d.toggleHotKey
-        searchHotKey = try c.decodeIfPresent(HotKeyDef.self, forKey: .searchHotKey) ?? d.searchHotKey
+        toggleHotKey = try c.decodeIfPresent(HotKeyDef.self, forKey: .toggleHotKey) ?? (cleared ? nil : d.toggleHotKey)
+        searchHotKey = try c.decodeIfPresent(HotKeyDef.self, forKey: .searchHotKey) ?? (cleared ? nil : d.searchHotKey)
+        profileHotKey = try c.decodeIfPresent(HotKeyDef.self, forKey: .profileHotKey)
+        profiles = try c.decodeIfPresent([DockProfile].self, forKey: .profiles) ?? []
+        activeProfileID = try c.decodeIfPresent(UUID.self, forKey: .activeProfileID)
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
         hideDesktopIcons = try c.decodeIfPresent(Bool.self, forKey: .hideDesktopIcons) ?? d.hideDesktopIcons
         moveDesktopDrops = try c.decodeIfPresent(Bool.self, forKey: .moveDesktopDrops) ?? d.moveDesktopDrops

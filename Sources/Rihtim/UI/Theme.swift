@@ -79,6 +79,8 @@ final class ThemeBackgroundView: NSView {
     var cornerRadius: CGFloat { didSet { refresh() } }
     /// Forces a style (settings previews); nil = `settings.background`.
     var styleOverride: Rihtim.BackgroundStyle? { didSet { refresh() } }
+    /// Per-dock look (nil fields follow the global settings).
+    var dockStyle = DockStyle() { didSet { refresh() } }
     /// Settings previews blend with the window content instead of the desktop.
     var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow { didSet { refresh() } }
 
