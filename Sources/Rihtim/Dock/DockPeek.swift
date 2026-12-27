@@ -101,6 +101,13 @@ final class DockPeekView: NSView {
         clip.addSubview(v)
     }
 
+    /// The dock's look; the tile keeps its own corners.
+    func setStyle(_ s: DockStyle) {
+        var s = s
+        s.cornerRadius = nil
+        if bg.dockStyle != s { bg.dockStyle = s }
+    }
+
     /// Gives the widget's view back (the panel is going away).
     func releaseContent() {
         content?.removeFromSuperview()

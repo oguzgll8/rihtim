@@ -35,6 +35,9 @@ enum DockDebug {
                                                                 object: nil, suspensionBehavior: .deliverImmediately)
         }
         NSLog("Rıhtım: dock debug hooks active")
+        #if DEV
+        if ProcessInfo.processInfo.environment["RIHTIM_DOCK_SELFTEST"] != nil { DockSelfTest.run() }
+        #endif
     }
 
     static func handle(_ name: String, _ arg: String?) {
@@ -82,10 +85,7 @@ enum DockDebug {
                 try? (titles.joined(separator: "\n") + "\n").data(using: .utf8)?.write(to: url)
             }
         case "removeAt":
-            if let (c, cell) = cellRef(arg), let id = cell.itemID {
-                let dockID = c.def.id
-                ConfigStore.shared.updateDock(dockID) { $0.items.removeAll { $0.id == id } }
-            }
+            if let (c, cell) = cellRef(arg), let id = cell.itemID { c.remove(id) }
         case "closeGroup": GroupPanelController.shared.close()
         case "dumpLayout": break
         default: break

@@ -224,8 +224,9 @@ struct DockGeometry {
         let available = max(0, alongMax - alongMin)
 
         let base = DockLayoutEngine.layout(kinds: kinds, metrics: m, available: available, position: position)
-        let contentLen = base.bgEnd - base.bgStart
-        let overflow = contentLen > available + 0.5
+        // `base` is capped to `available`, so the real length needs a layout without that limit.
+        let full = DockLayoutEngine.layout(kinds: kinds, metrics: m, available: 1_000_000, position: 0)
+        let overflow = full.bgEnd - full.bgStart > available + 0.5
         let growth = overflow ? 0 : DockLayoutEngine.maxGrowth(kinds: kinds, metrics: m, available: available)
         let room = max(growth, m.itemAlong) + 4
 

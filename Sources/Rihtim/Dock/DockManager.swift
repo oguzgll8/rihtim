@@ -15,6 +15,9 @@ final class DockManager {
     private var fullscreenFollowUp: DispatchWorkItem?
     private var visibilityCheckPending = false
     private var appsWork: DispatchWorkItem?
+    /// Folder item whose grid was opened from a dock (the grid can also be opened without one).
+    var dockFolderID: UUID?
+    private var shownProfile: UUID?
 
     /// Stage Manager is on (its strip lives on the left edge; the UI warns when a left dock is on).
     /// Read-only look at com.apple.WindowManager, never written.
@@ -46,6 +49,7 @@ final class DockManager {
         on(ws, NSWorkspace.didLaunchApplicationNotification) { [weak self] in self?.appsChanged() }
         on(ws, NSWorkspace.didTerminateApplicationNotification) { [weak self] in self?.appsChanged() }
 
+        shownProfile = ConfigStore.shared.settings.activeProfileID
         syncDocks()
         checkFullscreen()
         DockDebug.installIfNeeded()
@@ -57,6 +61,7 @@ final class DockManager {
         let s = ConfigStore.shared.settings
         let wanted = s.docks.filter(\.enabled)
         let wantedIDs = Set(wanted.map(\.id))
+        closePanelsOfMissingItems(s)
         for (id, c) in controllers where !wantedIDs.contains(id) {
             c.teardown()
             controllers[id] = nil
@@ -69,8 +74,24 @@ final class DockManager {
                 controllers[def.id] = c
             }
         }
-        DockHotKeys.shared.apply(toggle: s.toggleHotKey, search: s.searchHotKey)
+        DockHotKeys.shared.apply(toggle: s.toggleHotKey, search: s.searchHotKey, profile: s.profileHotKey)
         dockVisibilityChanged()
+        if s.activeProfileID != shownProfile {
+            // The first profile is created around the docks already on screen: nothing to announce.
+            if shownProfile != nil, let p = s.profiles.first(where: { $0.id == s.activeProfileID }) {
+                DockNotice.shared.show(p.name, seconds: 1.4)
+            }
+            shownProfile = s.activeProfileID
+        }
+    }
+
+    /// Profile switch, dock turned off, item removed: a panel opened from an item that is gone closes.
+    private func closePanelsOfMissingItems(_ s: AppSettings) {
+        let items = s.docks.filter(\.enabled).flatMap(\.items)
+        let folder = FolderPreviewController.shared
+        if let id = folder.currentItemID, dockFolderID == id, !items.contains(where: { $0.id == id }) { folder.close() }
+        if ShelfController.shared.isOpen, !items.contains(where: { $0.kind == .shelf }) { ShelfController.shared.close() }
+        GroupPanelController.shared.sync(items)
     }
 
     // MARK: Badges
@@ -101,18 +122,36 @@ final class DockManager {
     @discardableResult
     func moveItem(_ id: UUID, toDock dockID: UUID, index: Int) -> Bool {
         var ok = false
-        ConfigStore.shared.update { s in
-            guard let from = s.docks.firstIndex(where: { $0.items.contains { $0.id == id } }),
-                  let to = s.docks.firstIndex(where: { $0.id == dockID }),
-                  let i = s.docks[from].items.firstIndex(where: { $0.id == id }) else { return }
-            let item = s.docks[from].items[i]
-            if from != to, item.kind == .shelf, s.docks[to].items.contains(where: { $0.kind == .shelf }) { return }
-            s.docks[from].items.remove(at: i)
-            let idx = min(max(0, index), s.docks[to].items.count)
-            s.docks[to].items.insert(item, at: idx)
-            ok = true
-        }
+        ConfigStore.shared.update { ok = $0.moveItem(id, toDock: dockID, index: index) }
         return ok
+    }
+
+    /// Takes an item out of its dock or group and offers "Geri al". The file itself is never touched.
+    @discardableResult
+    func removeItem(_ id: UUID, undoable: Bool = true) -> Bool {
+        guard let place = ConfigStore.shared.settings.place(of: id) else { return false }
+        ConfigStore.shared.update { $0.removeItem(id) }
+        if undoable { DockUndo.shared.record(place) }
+        return true
+    }
+
+    // MARK: Dragging an item
+
+    /// Where letting go of a dragged item keeps it: around the docks on screen, at the edge of hidden
+    /// ones (about to slide in) and around an open group panel.
+    func keepZones() -> [DockDragRules.Zone] {
+        var out: [DockDragRules.Zone] = controllers.values.filter(\.isAvailable).compactMap { c in
+            guard let g = c.geometry else { return nil }
+            return c.isShown ? .init(rect: g.bgFrame, margin: DockDragRules.awayDistance(icon: g.metrics.icon))
+                : .init(rect: g.triggerFrame, margin: 8)
+        }
+        if let f = GroupPanelController.shared.openFrame { out.append(.init(rect: f, margin: 24)) }
+        return out
+    }
+
+    /// No mouse-move events arrive during a drag: hidden docks are told so their edge can reveal them.
+    func dragMoved() {
+        for c in controllers.values { c.dragMoved() }
     }
 
     // MARK: System events
@@ -167,13 +206,37 @@ final class DockManager {
 
     // MARK: Public API
 
-    /// ⌥⌘D: slide every dock in (or out if all are visible).
-    func toggleAll() {
+    /// ⌥⌘D: slide every dock in (or out if all are visible). `keyboard`: the first dock takes the keys.
+    func toggleAll(keyboard: Bool = false) {
         let available = controllers.values.filter(\.isAvailable)
         if available.contains(where: { !$0.isShown }) {
             available.forEach { $0.toggleReveal() }
+            if keyboard { shownInOrder.first?.beginKeyboard() }
         } else {
             available.forEach { $0.toggleHide() }
+        }
+    }
+
+    // MARK: Keyboard
+
+    private var shownInOrder: [DockController] {
+        ConfigStore.shared.settings.docks.compactMap { controllers[$0.id] }.filter { $0.isShown && $0.isAvailable }
+    }
+
+    func switchKeyboard(from c: DockController, by delta: Int) {
+        let list = shownInOrder
+        guard list.count > 1, let i = list.firstIndex(where: { $0 === c }) else { return }
+        list[(i + delta + list.count) % list.count].beginKeyboard()
+    }
+
+    /// A key was used: docks opened together stay a while longer.
+    func keyboardUsed() { controllers.values.forEach { $0.keepRevealed() } }
+
+    /// Esc, or something was opened: auto-hide docks slide out, the app in front gets the keys back.
+    func closeKeyboard() {
+        for c in shownInOrder {
+            c.endKeyboard()
+            if c.autoHideActive { c.hide() }
         }
     }
 

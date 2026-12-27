@@ -21,6 +21,7 @@ final class DockController {
     private(set) var geometry: DockGeometry?
     private(set) var visibility: Visibility = .hidden
 
+    private var tornDown = false
     private var screenMissing = false
     private var fullscreenSuppressed = false
     /// Hidden with ⌥⌘D although auto-hide is off: behaves like auto-hide until toggled back.
@@ -59,7 +60,7 @@ final class DockController {
         }
     }
 
-    var suppressed: Bool { screenMissing || fullscreenSuppressed }
+    var suppressed: Bool { tornDown || screenMissing || fullscreenSuppressed }
     var autoHideActive: Bool { !DockManager.shared.debugPinned && (def.autoHide || userHidden) }
     var isShown: Bool { visibility == .shown || visibility == .showing }
     var isAvailable: Bool { !suppressed }
@@ -82,7 +83,9 @@ final class DockController {
         panel.contentView = view
         panel.appearance = Theme.appearance
         panel.setBehavior(hideInFullscreen: def.hideInFullscreen)
+        view.style = def.style
         view.setItems(def.items, metrics: view.metrics)
+        panel.onResignKey = { [weak self] in self?.keyboardLost() }
         relayout()
         if !suppressed {
             if autoHideActive { enterHidden() } else { reveal() }
@@ -94,6 +97,8 @@ final class DockController {
     }
 
     func teardown() {
+        tornDown = true
+        endKeyboard(returnFocus: false)
         cancelReveal(); cancelHide(); removeMonitors(); removeEdgeWatch(); removeFullscreenWatch(); cancelSticky()
         animGen += 1
         visibility = .hidden
@@ -128,6 +133,7 @@ final class DockController {
         if old.items != new.items || m != view.metrics || keyChanged {
             view.setItems(new.items, metrics: m)
         }
+        view.style = new.style
         view.updateBadges()
         if keyChanged {
             panel.appearance = Theme.appearance
@@ -264,6 +270,7 @@ final class DockController {
 
     func hide(animated: Bool = true) {
         cancelHide(); cancelReveal(); cancelSticky()
+        endKeyboard()
         guard isShown else { reversibleHide = false; return }
         visibility = .hiding
         sticky = false
@@ -333,6 +340,7 @@ final class DockController {
 
     /// Settle in the hidden state immediately (no animation).
     private func enterHidden() {
+        endKeyboard(returnFocus: false)   // ordering the panel out gives the keys back
         animGen += 1
         visibility = .hidden
         reversibleHide = false
@@ -429,6 +437,7 @@ final class DockController {
                     peeks[id] = p
                 }
                 p.host.setContent(pv)
+                p.host.setStyle(def.style)
                 if p.frame != frame { p.setFrame(frame, display: false) }
                 if !p.isVisible {
                     p.alphaValue = 0
@@ -500,7 +509,7 @@ final class DockController {
         guard !suppressed, let g = geometry else { return }
         cancelHide(); cancelReveal()
         animGen += 1
-        if !autoHideActive || (isShown && (sticky || g.keepsOpen(NSEvent.mouseLocation))) {
+        if !autoHideActive || (isShown && (sticky || isHeld || g.keepsOpen(NSEvent.mouseLocation))) {
             visibility = .shown
             view.slider.setFrameOrigin(.zero)
             panel.alphaValue = 1
@@ -598,9 +607,86 @@ final class DockController {
         if inside { visitedSinceReveal = true; cancelHide() } else { evaluateMouse() }
     }
 
+    /// A dock item is being dragged somewhere (see `DockManager.dragMoved`).
+    func dragMoved() {
+        if visibility == .hidden { edgeWatchMoved() } else { evaluateMouse() }
+    }
+
     func hold(_ on: Bool) {
         localHolds = max(0, localHolds + (on ? 1 : -1))
         if on { cancelHide() } else { DispatchQueue.main.async { [weak self] in self?.reconcile() } }
+    }
+
+    // MARK: Keyboard (dock opened with the hot key)
+
+    private(set) var keyboardActive = false
+
+    func beginKeyboard() {
+        guard isShown, !keyboardActive else { return }
+        keyboardActive = true
+        panel.allowsKey = true
+        panel.makeKey()
+        panel.makeFirstResponder(view)
+        let items = view.cells.indices.filter { !view.cells[$0].isDivider }
+        view.setKeyIndex(items.dropFirst().first ?? items.first)   // cell 0 is the search glyph
+        keepRevealed()
+    }
+
+    func endKeyboard(returnFocus: Bool = true) {
+        guard keyboardActive else { return }
+        keyboardActive = false
+        view.setKeyIndex(nil)
+        panel.allowsKey = false
+        // Rıhtım isn't the active app; a key panel hands the keys back when it leaves the screen.
+        if returnFocus, panel.isKeyWindow { panel.orderOut(nil); panel.orderFrontRegardless() }
+    }
+
+    /// Another window took the keys: a click elsewhere, a panel opened from here, or Tab to another dock.
+    private func keyboardLost() {
+        guard keyboardActive else { return }
+        endKeyboard(returnFocus: false)
+        if !DockManager.shared.controllers.values.contains(where: { $0.keyboardActive }) { sticky = false }
+        DispatchQueue.main.async { [weak self] in self?.reconcile() }
+    }
+
+    /// Restarts the hot-key timeout of a dock that is on screen because of the hot key.
+    func keepRevealed() {
+        guard sticky || keyboardActive, isShown else { return }
+        sticky = autoHideActive
+        visitedSinceReveal = false
+        cancelHide()
+        scheduleStickyTimeout()
+    }
+
+    /// Returns false when the key isn't used by the dock.
+    func keyPressed(_ e: NSEvent) -> Bool {
+        guard keyboardActive, let a = DockKeys.action(keyCode: e.keyCode, characters: e.charactersIgnoringModifiers ?? "",
+                                                      flags: e.modifierFlags, vertical: def.edge.isVertical) else { return false }
+        DockManager.shared.keyboardUsed()
+        let selectable = view.cells.map { !$0.isDivider }
+        switch a {
+        case .step(let d): view.setKeyIndex(DockKeys.step(selectable, from: view.keyIndex, by: d))
+        case .jump(let t):
+            if let i = DockKeys.jump(view.cells.map(\.displayName), selectable, from: view.keyIndex, to: t) { view.setKeyIndex(i) }
+        case .switchDock(let d): DockManager.shared.switchKeyboard(from: self, by: d)
+        case .undo: DockUndo.shared.undo()
+        case .close: DockManager.shared.closeKeyboard()
+        case .remove:
+            if let i = view.keyIndex, let id = view.cells[i].itemID { remove(id); view.setKeyIndex(view.keyIndex) } else { NSSound.beep() }
+        case .open: if let i = view.keyIndex { openWithKeyboard(view.cells[i]) }
+        }
+        return true
+    }
+
+    private func openWithKeyboard(_ cell: DockItemCell) {
+        activate(cell)
+        guard cell.exists else { return }
+        switch cell.kind {
+        case .item(.folder): if FolderPreviewController.shared.isOpen { FolderPreviewController.shared.takeKeyboard() }
+        case .item(.shelf): if ShelfController.shared.isOpen { ShelfController.shared.takeKeyboard() }
+        case .item(.app), .item(.file), .running: DockManager.shared.closeKeyboard()
+        default: break   // search, groups and widget panels take the keys themselves
+        }
     }
 
     // MARK: Toggle / debug
@@ -615,10 +701,11 @@ final class DockController {
     /// settings.hotKeyAutoHideAfter: a hot-key reveal the pointer never visits hides again (0 = stays).
     private func scheduleStickyTimeout() {
         cancelSticky()
-        guard sticky, hotKeyAutoHideAfter > 0 else { return }
+        guard sticky || keyboardActive, hotKeyAutoHideAfter > 0 else { return }
         let w = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.stickyWork = nil
+            if !self.autoHideActive { self.endKeyboard(); return }   // stays on screen, but gives the keys back
             guard self.sticky, !self.visitedSinceReveal, self.isShown else { return }
             self.sticky = false
             guard let g = self.geometry, !g.keepsOpen(NSEvent.mouseLocation), !self.isHeld else { return }
@@ -708,6 +795,7 @@ final class DockController {
                 fp.close()
             } else {
                 if ShelfController.shared.isOpen { ShelfController.shared.close() }
+                DockManager.shared.dockFolderID = item.id
                 fp.show(item: item, anchor: panelAnchor(cell), edge: def.edge, screen: s)
             }
         case .item(.app), .item(.file):
@@ -756,8 +844,14 @@ final class DockController {
     func showMenu(for cell: DockItemCell?, event: NSEvent, in v: NSView) {
         let menu = buildMenu(for: cell)
         hold(true)
+        // Released when the menu closes, before its action runs: an action may open a dialog (Rename…,
+        // Add Item…) that stays up for as long as the user likes, and the dock must not wait for it.
+        var held = true
+        let release = { [weak self] in if held { held = false; self?.hold(false) } }
+        let token = NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: menu, queue: nil) { _ in release() }
         NSMenu.popUpContextMenu(menu, with: event, for: v)
-        hold(false)
+        NotificationCenter.default.removeObserver(token)
+        release()
     }
 
     func buildMenu(for cell: DockItemCell?) -> NSMenu {
@@ -850,6 +944,7 @@ final class DockController {
             })
             menu.addItem(.separator())
         }
+        if let title = DockUndo.shared.menuTitle { menu.addItem(DockMenuItem(title) { DockUndo.shared.undo() }) }
         menu.addItem(DockMenuItem(L("Dock ayarları…", "Dock Settings…")) { SettingsWindowController.shared.show() })
         return menu
     }
@@ -862,12 +957,10 @@ final class DockController {
     }
 
     func remove(_ id: UUID) {
-        ConfigStore.shared.updateDock(def.id) { $0.items.removeAll { $0.id == id } }
+        DockManager.shared.removeItem(id)
     }
 
     private func rename(_ item: DockItem) {
-        hold(true)
-        defer { hold(false) }
         let original: String = {
             var copy = item
             copy.customName = nil
@@ -904,8 +997,6 @@ final class DockController {
     }
 
     private func addItemsWithPanel() {
-        hold(true)
-        defer { hold(false) }
         let p = NSOpenPanel()
         p.canChooseFiles = true
         p.canChooseDirectories = true
@@ -920,7 +1011,8 @@ final class DockController {
     /// New items (folder / app / file by type) at `index`. Paths already in the dock move instead of duplicating.
     @discardableResult
     func insert(_ urls: [URL], at index: Int) -> Bool {
-        guard !urls.isEmpty else { return false }
+        // The dock can go away while "Add Item…" is open (profile switch): don't move files for nothing.
+        guard !urls.isEmpty, ConfigStore.shared.settings.docks.contains(where: { $0.id == def.id }) else { return false }
         let urls = DesktopTidy.adopt(urls)   // Desktop items move into ~/Rıhtım
         ConfigStore.shared.updateDock(def.id) { d in
             var idx = min(max(0, index), d.items.count)

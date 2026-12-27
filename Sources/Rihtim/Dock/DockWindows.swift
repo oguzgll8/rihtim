@@ -2,6 +2,10 @@ import AppKit
 
 /// Borderless, non-activating panel at Dock level: never takes focus from the frontmost app.
 final class DockPanel: NSPanel {
+    /// Only while the dock is used with the keyboard. A dock opened by mouse never takes the keys.
+    var allowsKey = false
+    var onResignKey: (() -> Void)?
+
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 10, height: 10),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -21,8 +25,13 @@ final class DockPanel: NSPanel {
         setAccessibilityRole(.toolbar)
     }
 
-    override var canBecomeKey: Bool { false }
+    override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
+
+    override func resignKey() {
+        super.resignKey()
+        onResignKey?()
+    }
 
     func setBehavior(hideInFullscreen: Bool) {
         var b: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
