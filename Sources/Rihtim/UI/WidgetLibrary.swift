@@ -218,7 +218,7 @@ struct WidgetLibraryView: View {
         return m.settings.docks.first(where: { $0.enabled })?.id ?? m.settings.docks.first?.id
     }
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    private let columns = [GridItem(.adaptive(minimum: 260), spacing: 12)]
 
     var body: some View {
         ScrollView {
@@ -226,8 +226,8 @@ struct WidgetLibraryView: View {
                 targetBar
                 section(L("Canlı eklentiler", "Live widgets"), LibraryEntry.widgets)
                 section(L("Uygulamalar", "Apps"), LibraryEntry.apps)
-                Text(L("Eklediklerin Dock'lar sekmesinde listelenir; ayarlarını oradan değiştirir, sürükleyerek sıralarsın.",
-                       "What you add appears in the Docks tab, where you can change its options and drag to reorder."))
+                Text(L("Eklediklerin Dock'lar bölümünde listelenir; ayarlarını oradan değiştirir, sürükleyerek sıralarsın.",
+                       "What you add appears in the Docks section, where you can change its options and drag to reorder."))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -235,7 +235,6 @@ struct WidgetLibraryView: View {
             }
             .padding(20)
         }
-        .frame(width: 720, height: 660)
         .sheet(isPresented: $groupEditor) {
             GroupEditorSheet(title: L("Yeni uygulama grubu", "New App Group"), saveTitle: L("Grubu ekle", "Add Group"),
                              name: "", apps: []) { name, apps in
@@ -266,7 +265,7 @@ struct WidgetLibraryView: View {
             if m.settings.docks.count > 1 {
                 Picker(L("Dock", "Dock"), selection: Binding(get: { targetID ?? UUID() }, set: { m.libraryDockID = $0 })) {
                     ForEach(m.settings.docks) { d in
-                        Text(d.name.isEmpty ? "Dock" : d.name + (d.enabled ? "" : L(" (kapalı)", " (off)"))).tag(d.id)
+                        Text((d.name.isEmpty ? "Dock" : d.name) + (d.enabled ? "" : L(" (kapalı)", " (off)"))).tag(d.id)
                     }
                 }
                 .labelsHidden()
@@ -353,6 +352,7 @@ struct LibraryCard: View {
         .buttonStyle(.bordered)
         .controlSize(.small)
         .disabled(dockID == nil || alreadyThere)
+        .accessibilityLabel(done ? L("\(entry.title) eklendi", "\(entry.title) added") : L("\(entry.title) ekle", "Add \(entry.title)"))
         .help(alreadyThere ? L("Bu dock'ta zaten var.", "Already in this dock.") : L("Seçili dock'a ekle", "Add to the selected dock"))
         .popover(isPresented: $asking, arrowEdge: .bottom) {
             if case .widget(let t) = entry, let dockID {

@@ -54,6 +54,9 @@ enum HotKeyFormat {
         guard let hk else { return "" }
         if let special = specialKeyEquivalents[Int(hk.keyCode)] { return special }
         let name = keyName(hk.keyCode)
+        if functionKeys.contains(Int(hk.keyCode)), let n = Int(name.dropFirst()), let u = UnicodeScalar(NSF1FunctionKey + n - 1) {
+            return String(Character(u))
+        }
         return name.count == 1 ? name.lowercased() : ""
     }
 
@@ -117,6 +120,11 @@ final class HotKeyRecorderView: NSView {
         NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6).fill()
     }
     override var intrinsicContentSize: NSSize { NSSize(width: 120, height: 24) }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .button }
+    override func accessibilityValue() -> Any? { isRecording ? L("Kısayola bas…", "Press shortcut…") : HotKeyFormat.string(hotKey) }
+    override func accessibilityPerformPress() -> Bool { startRecording(); return true }
 
     override func mouseDown(with event: NSEvent) {
         if isRecording { stopRecording() } else { startRecording() }
@@ -217,10 +225,12 @@ final class HotKeyRecorderView: NSView {
 /// SwiftUI wrapper: recorder + clear (x) button.
 struct HotKeyRecorder: View {
     @Binding var hotKey: HotKeyDef?
+    /// What the shortcut does (VoiceOver).
+    let title: String
 
     var body: some View {
         HStack(spacing: 6) {
-            HotKeyRecorderRepresentable(hotKey: $hotKey)
+            HotKeyRecorderRepresentable(hotKey: $hotKey, title: title)
                 .frame(width: 140, height: 24)
             Button {
                 hotKey = nil
@@ -229,6 +239,7 @@ struct HotKeyRecorder: View {
             }
             .buttonStyle(.plain)
             .help(L("Kısayolu kaldır", "Remove shortcut"))
+            .accessibilityLabel(L("Kısayolu kaldır: \(title)", "Remove shortcut: \(title)"))
             .opacity(hotKey == nil ? 0 : 1)
             .disabled(hotKey == nil)
         }
@@ -238,6 +249,7 @@ struct HotKeyRecorder: View {
 
 struct HotKeyRecorderRepresentable: NSViewRepresentable {
     @Binding var hotKey: HotKeyDef?
+    let title: String
 
     func makeNSView(context: Context) -> HotKeyRecorderView {
         let v = HotKeyRecorderView()
@@ -255,6 +267,7 @@ struct HotKeyRecorderRepresentable: NSViewRepresentable {
     func updateNSView(_ v: HotKeyRecorderView, context: Context) {
         if v.hotKey != hotKey { v.hotKey = hotKey }
         v.onChange = { hk in hotKey = hk }
+        v.setAccessibilityLabel(title)
         v.needsDisplay = true
     }
 }
