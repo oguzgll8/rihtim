@@ -30,7 +30,7 @@ final class FileGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDe
     let collectionView = FileCollectionView()
     private let emptyLabel = NSTextField(labelWithString: "")
     private let emptyIcon = NSImageView()
-    private let flowLayout = NSCollectionViewFlowLayout()
+    private let flowLayout = FileFlowLayout()
 
     var emptyText = L("Bu klasör boş", "This folder is empty") { didSet { updateEmpty() } }
     var emptySymbol = "folder" { didSet { updateEmpty() } }
@@ -54,7 +54,6 @@ final class FileGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDe
         flowLayout.sectionInset = NSEdgeInsets(top: Self.inset, left: Self.inset, bottom: Self.inset, right: Self.inset)
         flowLayout.minimumInteritemSpacing = 0
         flowLayout.minimumLineSpacing = 2
-        updateItemSize()
 
         collectionView.grid = self
         collectionView.collectionViewLayout = flowLayout
@@ -127,15 +126,9 @@ final class FileGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDe
         flowLayout.sectionInset = m == .grid
             ? NSEdgeInsets(top: Self.inset, left: Self.inset, bottom: Self.inset, right: Self.inset)
             : NSEdgeInsets(top: 4, left: 6, bottom: 6, right: 6)
-        updateItemSize()
+        flowLayout.mode = m
         collectionView.reloadData()
-    }
-
-    /// One size for all cells: the flow layout then doesn't ask for thousands of sizes one by one.
-    private func updateItemSize() {
-        let size = mode == .grid ? Self.gridItemSize
-            : NSSize(width: max(100, scrollView.contentView.bounds.width - 12), height: Self.listRowHeight)
-        if flowLayout.itemSize != size { flowLayout.itemSize = size }
+        flowLayout.invalidateLayout()
     }
 
     var selectedEntries: [FileEntry] {
@@ -176,8 +169,13 @@ final class FileGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDe
 
     override func layout() {
         super.layout()
-        updateItemSize()
+        let w = scrollView.contentView.bounds.width
+        if w != laidOutWidth {
+            laidOutWidth = w
+            if mode == .list { flowLayout.invalidateLayout() }
+        }
     }
+    private var laidOutWidth: CGFloat = 0
 
     // MARK: Actions
 
@@ -293,6 +291,18 @@ final class FileGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDe
     }
 
     fileprivate func clearDropTarget() { dropTarget = nil; drag = nil }
+}
+
+/// One size for all cells, taken from the present width: asking a delegate means thousands of calls.
+private final class FileFlowLayout: NSCollectionViewFlowLayout {
+    var mode = GridMode.grid
+
+    override func prepare() {
+        let width = collectionView?.enclosingScrollView?.contentView.bounds.width ?? 0
+        let size = mode == .grid ? FileGridView.gridItemSize : NSSize(width: max(100, width - 12), height: FileGridView.listRowHeight)
+        if itemSize != size { itemSize = size }
+        super.prepare()
+    }
 }
 
 /// Keyboard, click-to-open, context menu and Quick Look hosting.
