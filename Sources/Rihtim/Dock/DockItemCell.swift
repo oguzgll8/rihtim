@@ -92,7 +92,8 @@ final class DockItemCell: NSView {
         warning.isHidden = true
         addSubview(warning)
 
-        if kind == .item(.app) { bundleID = item?.url.flatMap { Bundle(url: $0)?.bundleIdentifier } }
+        if kind == .item(.app) { bundleID = item?.bundleID }
+        NotificationCenter.default.addObserver(self, selector: #selector(itemResolved), name: .rihtimItemResolved, object: nil)
         makeWidgetIfNeeded()
         refreshItem()
         updateColors()
@@ -114,7 +115,7 @@ final class DockItemCell: NSView {
 
     private func makeWidgetIfNeeded() {
         guard kind == .item(.widget), widget == nil, let item else { return }
-        guard let w = WidgetRegistry.make(item) ?? DockDebugWidget.make(item) else { return }
+        guard let w = WidgetRegistry.make(item) else { return }
         widget = w
         w.onChange = { [weak self] in
             if Thread.isMainThread { self?.widgetDidChange() } else { DispatchQueue.main.async { self?.widgetDidChange() } }
@@ -153,11 +154,12 @@ final class DockItemCell: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     var itemID: UUID? { item?.id }
-    var isSeparator: Bool { kind == .item(.separator) }
     var isDivider: Bool { kind.isDivider }
     /// false: the open-apps section follows a separator, which already draws the line.
     var showsDividerLine = true { didSet { lineLayer.isHidden = !(kind.isDivider && showsDividerLine) } }
+    #if DEV
     var debugLine: String { "line=\(NSStringFromRect(lineLayer.frame)) hidden=\(lineLayer.isHidden) frame=\(NSStringFromRect(frame)) alpha=\(alphaValue)" }
+    #endif
     var isLabelTruncated: Bool {
         !label.isHidden && label.intrinsicContentSize.width > label.frame.width + 0.5
     }
@@ -170,7 +172,7 @@ final class DockItemCell: NSView {
             newItem.children != old?.children || newItem.widget?.type != old?.widget?.type
         item = newItem
         if iconChanged { normalImage = nil; renderedFor = (0, 0) }
-        if kind == .item(.app), iconChanged { bundleID = newItem.url.flatMap { Bundle(url: $0)?.bundleIdentifier } }
+        if kind == .item(.app), iconChanged { bundleID = newItem.bundleID }
         if kind == .item(.widget) {
             if newItem.widget?.type != old?.widget?.type {
                 teardownWidget()
@@ -188,6 +190,14 @@ final class DockItemCell: NSView {
         metrics = newMetrics
         iconSize = newMetrics.icon
         renderedFor = (0, 0)
+        refreshItem()
+    }
+
+    /// A network item was looked up in the background (`n.object` = its stored path).
+    @objc private func itemResolved(_ n: Notification) {
+        guard let item, let path = n.object as? String, ([item] + (item.children ?? [])).contains(where: { $0.path == path }) else { return }
+        normalImage = nil
+        if kind == .item(.app) { bundleID = item.bundleID }
         refreshItem()
     }
 

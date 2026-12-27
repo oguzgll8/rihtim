@@ -26,7 +26,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             if NSApp.appearance?.name != Theme.appearance?.name { NSApp.appearance = Theme.appearance }
             if Lang.isTurkish != lastTurkish { lastTurkish = Lang.isTurkish; self?.installMainMenu() }
         }
+        #if DEV
         UISelfTest.runIfRequested(statusMenu: self)
+        #endif
     }
 
     deinit {

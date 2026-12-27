@@ -1,3 +1,4 @@
+#if DEV
 import AppKit
 
 /// OWNER: Folder agent (C). Test hooks, active ONLY for isolated runs (RIHTIM_CONFIG_DIR set).
@@ -203,6 +204,45 @@ enum FolderDebugHooks {
         check(FileListing.filter(listed, query: "B 3").count == 1, "filter 'B 3' finds 'b 3.txt' (case-insensitive)")
         check(FileOps.uniqueDestination(for: URL(fileURLWithPath: "/x/.zshrc"), in: dst).lastPathComponent == ".zshrc", "dot-file name kept")
 
+        // 8b. Dock items follow a rename, notice a deletion, and never wait for a dead server.
+        let old = root.appendingPathComponent("item.txt"), new = root.appendingPathComponent("renamed.txt")
+        write(old, "i")
+        let item = DockItem(kind: .file, url: old)
+        check(item.exists && item.displayName.hasPrefix("item"), "dock item found")
+        try? fm.moveItem(at: old, to: new)
+        Thread.sleep(forTimeInterval: 0.6)
+        check(item.exists && item.url?.lastPathComponent == "renamed.txt" && item.displayName.hasPrefix("renamed"), "dock item follows a rename")
+        try? fm.removeItem(at: new)
+        Thread.sleep(forTimeInterval: 0.6)
+        check(!item.exists, "dock item notices a deletion")
+
+        let server = root.appendingPathComponent("server"), share = server.appendingPathComponent("share.txt")
+        write(share, "s")
+        let remote = DockItem(kind: .file, url: share)
+        setenv("RIHTIM_TEST_REMOTE", server.path, 1)
+        setenv("RIHTIM_TEST_REMOTE_DELAY", "1.5", 1)
+        var announced = false
+        let token = NotificationCenter.default.addObserver(forName: .rihtimItemResolved, object: nil, queue: .main) { n in if n.object as? String == remote.path { announced = true } }
+        try? fm.removeItem(at: share)
+        var started = Date()
+        onMain { _ = (remote.url, remote.exists, remote.displayName, remote.icon, remote.bundleID) }
+        check(Date().timeIntervalSince(started) < 0.2 && remote.exists, "slow server: answers at once")
+        spin(4) { announced }
+        check(announced && !remote.exists, "slow server: real state arrives later")
+        NotificationCenter.default.removeObserver(token)
+        unsetenv("RIHTIM_TEST_REMOTE")
+        check(Volumes.isRemote("/Volumes/yok-\(getpid())/a") && !Volumes.isRemote("/Applications") && !Volumes.isRemote(NSHomeDirectory()), "unmounted volume is remote, local folders aren't")
+
+        // 8c. Badges: parsed by bundle id; a hung tool is killed.
+        let sample = "\"CFBundleIdentifier\"=\"a.b\"\n\"StatusLabel\"={ \"label\"=\"60\" }\n\"CFBundleIdentifier\"=\"c.d\"\n\"StatusLabel\"=[ NULL ] \n\"CFBundleIdentifier\"=\"e.f\"\n\"StatusLabel\"={ \"label\"=\"\" }\n"
+        check(DockBadgeMonitor.parse(sample) == ["a.b": "60"], "badge output parsed")
+        check(DockBadgeMonitor.readLabels(["com.apple.finder", "com.nope.x"]) != nil, "lsappinfo answers")
+        let hung = root.appendingPathComponent("hung.sh")
+        write(hung, "#!/bin/sh\nexec sleep 30\n")
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hung.path)
+        started = Date()
+        check(DockBadgeMonitor.readLabels(["x"], tool: hung.path) == nil && Date().timeIntervalSince(started) < 5, "hung badge tool is stopped")
+
         onMain {
             // 9. Shelf references (dedupe, remove, clear keep files).
             let savedShelf = ConfigStore.shared.settings.shelfPaths
@@ -238,3 +278,4 @@ enum FolderDebugHooks {
         NSLog("Rıhtım selftest C:\n\(report)")
     }
 }
+#endif

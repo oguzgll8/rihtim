@@ -36,12 +36,14 @@ final class SearchController: NSObject, NSWindowDelegate, NSTextFieldDelegate, N
     override init() {
         super.init()
         buildUI()
+        #if DEV
         FolderDebugHooks.installIfNeeded()
+        #endif
     }
 
     func show() {
         if isOpen && holding { panel.makeKeyAndOrderFront(nil); panel.makeFirstResponder(field); return }
-        let screen = NSScreen.main ?? NSScreen.screens[0]
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         screenFrame = screen.visibleFrame
         topY = screenFrame.maxY - screenFrame.height * 0.16
         field.stringValue = ""
@@ -71,7 +73,8 @@ final class SearchController: NSObject, NSWindowDelegate, NSTextFieldDelegate, N
         setHold(false)
     }
 
-    /// Debug/test helper: run a query as if typed.
+    #if DEV
+    /// Runs a query as if typed.
     func setQuery(_ q: String) {
         field.stringValue = q
         queryChanged()
@@ -79,15 +82,15 @@ final class SearchController: NSObject, NSWindowDelegate, NSTextFieldDelegate, N
     var panelWindowNumber: Int { panel.windowNumber }
     var isKey: Bool { panel.isKeyWindow }
     var resultPaths: [String] { results.map(\.url.path) }
+    #endif
 
     // MARK: - Scopes
 
     /// Every folder item of every dock (nested duplicates removed).
     static func scopes() -> [URL] {
         let urls = ConfigStore.shared.settings.docks.flatMap(\.items)
-            .filter { $0.kind == .folder }
+            .filter { $0.kind == .folder && $0.exists }
             .compactMap { $0.url?.standardizedFileURL }
-            .filter { FileManager.default.fileExists(atPath: $0.path) }
             .sorted { $0.path.count < $1.path.count }
         var out: [URL] = []
         for u in urls where !out.contains(where: { u.path == $0.path || u.path.hasPrefix($0.path + "/") }) {
@@ -474,15 +477,22 @@ struct SearchResult {
 
 final class FolderSearchEngine {
     static let limit = 60
+    private let dateKeys = ["kMDItemLastUsedDate", NSMetadataItemFSContentChangeDateKey]
     private var query: NSMetadataQuery?
     private var observer: NSObjectProtocol?
     private var generation = 0
+    private let queue: OperationQueue = {
+        let q = OperationQueue()
+        q.maxConcurrentOperationCount = 1
+        q.qualityOfService = .userInitiated
+        return q
+    }()
 
     func cancel() {
         generation += 1
         if let o = observer { NotificationCenter.default.removeObserver(o) }
         observer = nil
-        query?.stop()
+        if let query { queue.addOperation { query.stop() } }
         query = nil
     }
 
@@ -496,41 +506,36 @@ final class FolderSearchEngine {
         q.predicate = NSPredicate(format: "%K LIKE[cd] %@", NSMetadataItemFSNameKey, pattern)
         q.searchScopes = scopes
         q.notificationBatchingInterval = 0.05
-        observer = NotificationCenter.default.addObserver(forName: .NSMetadataQueryDidFinishGathering, object: q, queue: .main) { [weak self] _ in
-            guard let self, gen == self.generation else { return }
+        q.valueListAttributes = dateKeys   // delivered with the results; asking each item takes seconds
+        // Thousands of hits take seconds to read and rank: all of it happens on `queue`.
+        q.operationQueue = queue
+        let answer: ([SearchResult], Bool) -> Void = { [weak self] results, finished in
+            DispatchQueue.main.async { if let self, gen == self.generation { completion(results, finished) } }
+        }
+        observer = NotificationCenter.default.addObserver(forName: .NSMetadataQueryDidFinishGathering, object: q, queue: nil) { [weak self, weak q] _ in
+            guard let self, let q, !q.isStopped else { return }
             q.disableUpdates()
-            var found: [(URL, String, Date?)] = []
-            let n = min(q.resultCount, 3000)
-            for i in 0..<n {
-                guard let item = q.result(at: i) as? NSMetadataItem,
-                      let path = item.value(forAttribute: NSMetadataItemPathKey) as? String else { continue }
-                let name = (item.value(forAttribute: NSMetadataItemFSNameKey) as? String) ?? (path as NSString).lastPathComponent
-                let date = (item.value(forAttribute: "kMDItemLastUsedDate") as? Date)
-                    ?? (item.value(forAttribute: NSMetadataItemFSContentChangeDateKey) as? Date)
-                found.append((URL(fileURLWithPath: path), name, date))
-            }
+            let found = self.read(q)
             q.stop()
-            self.query = nil
-            if let o = self.observer { NotificationCenter.default.removeObserver(o) }
-            self.observer = nil
             let ranked = Self.rank(found, text: text, scopes: scopes)
-            if !ranked.isEmpty {
-                completion(ranked, true)
-                return
-            }
+            answer(ranked, !ranked.isEmpty)
+            guard ranked.isEmpty else { return }
             // Spotlight off / folder not indexed → walk the folders ourselves (time-limited).
-            completion([], false)
             DispatchQueue.global(qos: .userInitiated).async {
-                let walked = Self.walk(scopes, text: text)
-                DispatchQueue.main.async {
-                    guard gen == self.generation else { return }
-                    completion(Self.rank(walked, text: text, scopes: scopes), true)
-                }
+                answer(Self.rank(Self.walk(scopes, text: text), text: text, scopes: scopes), true)
             }
         }
         query = q
-        if !q.start() {
-            NSLog("Rıhtım: Spotlight query failed to start")
+        queue.addOperation {
+            if !q.start() { NSLog("Rıhtım: Spotlight query failed to start") }
+        }
+    }
+
+    private func read(_ q: NSMetadataQuery) -> [(URL, String, Date?)] {
+        (0..<min(q.resultCount, 3000)).compactMap { i in
+            guard let path = (q.result(at: i) as? NSMetadataItem)?.value(forAttribute: NSMetadataItemPathKey) as? String else { return nil }
+            let date = dateKeys.lazy.compactMap { q.value(ofAttribute: $0, forResultAt: i) as? Date }.first
+            return (URL(fileURLWithPath: path), (path as NSString).lastPathComponent, date)
         }
     }
 
@@ -556,7 +561,7 @@ final class FolderSearchEngine {
                     " -_.(".contains(n[n.index(before: range.lowerBound)]) { r = 2 }
             else if n.contains(q) { r = 3 }
             else { r = 4 }
-            out.append(SearchResult(url: url, name: FileManager.default.displayName(atPath: p), date: date, rank: r))
+            out.append(SearchResult(url: url, name: name, date: date, rank: r))
         }
         out.sort { a, b in
             if a.rank != b.rank { return a.rank < b.rank }
@@ -564,7 +569,10 @@ final class FolderSearchEngine {
             if da != db { return da > db }
             return a.name.localizedStandardCompare(b.name) == .orderedAscending
         }
-        return Array(out.prefix(limit))
+        // The Finder name needs a disk look-up: only for the rows that are shown.
+        return out.prefix(limit).map {
+            SearchResult(url: $0.url, name: FileManager.default.displayName(atPath: $0.url.path), date: $0.date, rank: $0.rank)
+        }
     }
 
     /// Fallback: breadth-limited walk (depth ≤ 8, ≤ 1.5 s, ≤ 40 000 entries).

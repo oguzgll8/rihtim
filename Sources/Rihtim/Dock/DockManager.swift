@@ -48,7 +48,9 @@ final class DockManager {
 
         syncDocks()
         checkFullscreen()
+        #if DEV
         DockDebug.installIfNeeded()
+        #endif
     }
 
     // MARK: Docks
@@ -177,6 +179,7 @@ final class DockManager {
         }
     }
 
+    #if DEV
     /// Keep docks visible (debug / screenshots).
     func pinVisibleForDebug() {
         debugPinned = true
@@ -187,6 +190,7 @@ final class DockManager {
         debugPinned = false
         for c in controllers.values { c.reconcile() }
     }
+    #endif
 
     /// Called by FolderPreview/Search/Shelf while their panel is open so the dock stays put.
     func holdOpen(_ hold: Bool) {
@@ -199,6 +203,7 @@ final class DockManager {
         DispatchQueue.main.async { [weak self] in self?.controllers.values.forEach { $0.reconcile() } }
     }
 
+    #if DEV
     func debugReport() -> String {
         let lines = controllers.values.sorted { $0.def.name < $1.def.name }.map { $0.debugState() }
         return "Rıhtım dock state: pinned=\(debugPinned) holds=\(holdCount) heldGlobally=\(isHeldGlobally) mouse=\(NSStringFromPoint(NSEvent.mouseLocation)) " +
@@ -206,4 +211,5 @@ final class DockManager {
             "badges=\(DockBadgeMonitor.shared.current) \(GroupPanelController.shared.debugState)\n  " +
             lines.joined(separator: "\n  ")
     }
+    #endif
 }

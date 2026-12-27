@@ -636,6 +636,7 @@ final class DockController {
         hide()
     }
 
+    #if DEV
     func debugState() -> String {
         let f = panel.frame, o = view.slider.frame.origin
         return "dock “\(def.name)” edge=\(def.edge.rawValue) vis=\(visibility) panelVisible=\(panel.isVisible) triggerVisible=\(trigger.isVisible) " +
@@ -645,6 +646,7 @@ final class DockController {
             "peeks=\(peeks.values.map { NSStringFromRect($0.frame) }) stickyTimer=\(stickyWork != nil) " +
             "overflow=\(geometry?.overflow ?? false) cells=\(view.cells.count)"
     }
+    #endif
 
     // MARK: Fullscreen
 

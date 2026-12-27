@@ -50,7 +50,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         if let selectDock { model.selectedDockID = selectDock }
         model.refreshLaunchState()
         if !window.isVisible { window.center() }
+        #if DEV
         UISelfTest.applyScrollRequest(window)
+        #endif
         if ProcessInfo.processInfo.environment["RIHTIM_QUIET"] == "1" {
             window.orderFrontRegardless()
         } else {

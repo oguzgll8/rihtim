@@ -48,7 +48,11 @@ final class WeatherStore {
     }()
 
     private static var fixture: URL? {
+        #if DEV
         ProcessInfo.processInfo.environment["RIHTIM_WEATHER_FIXTURE"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
+        #else
+        nil
+        #endif
     }
 
     private func cityKey(_ city: String) -> String {
@@ -171,7 +175,9 @@ final class WeatherStore {
         if let h = om.hourly {
             let prefix = String(om.current.time.prefix(13)) // "2026-11-23T11"
             if let start = h.time.firstIndex(where: { $0.hasPrefix(prefix) }) {
-                for i in start..<min(h.time.count, start + 7) {
+                // The lists come from the server: never index past the shortest one.
+                let end = min(h.time.count, h.temperature_2m.count, h.weather_code.count, h.is_day?.count ?? .max, start + 7)
+                for i in start..<max(start, end) {
                     guard let t = h.temperature_2m[i], let code = h.weather_code[i] else { continue }
                     let hh = Int(h.time[i].dropFirst(11).prefix(2)) ?? 0
                     let label = i == start ? L("Şimdi", "Now") : (Lang.isTurkish ? String(format: "%02d", hh) : "\(hh % 12 == 0 ? 12 : hh % 12)\(hh < 12 ? "a" : "p")")
@@ -354,8 +360,10 @@ final class WeatherWidget: SystemWidget {
 
     override func makeDetailView() -> NSView? { widgetDetail(WeatherDetailView(model: model)) }
 
+    #if DEV
     /// Gallery: fetch once without waiting for activation.
     func primeForGallery() { refresh() }
+    #endif
 }
 
 final class WeatherTileCanvas: WidgetCanvas {

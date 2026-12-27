@@ -1,3 +1,4 @@
+#if DEV
 import AppKit
 
 /// OWNER: System-widgets agent (music agent may add its widget). `--widget-gallery` (isolated runs):
@@ -217,3 +218,4 @@ enum WidgetGallery {
         return l
     }
 }
+#endif

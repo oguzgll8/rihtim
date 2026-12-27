@@ -60,10 +60,12 @@ final class NowPlayingService {
     private(set) var mode: Mode = .starting
     var controlsAvailable: Bool { mode == .adapter || mode == .fixture }
 
+    #if DEV
     /// Commands are logged instead of run (fixture / --music-test / RIHTIM_MUSIC_DRYRUN=1).
-    var dryRun: Bool
-    /// Last command line that was run (or would have been, in dry-run).
+    var dryRun = ProcessInfo.processInfo.environment["RIHTIM_MUSIC_DRYRUN"] == "1"
+    /// Last command line that would have been run.
     private(set) var lastCommandLine: [String] = []
+    #endif
 
     private var observers: [UUID: () -> Void] = [:]
     private var holders = 0
@@ -89,13 +91,13 @@ final class NowPlayingService {
     private var fallbackObservers: [NSObjectProtocol] = []
 
     private init() {
-        let env = ProcessInfo.processInfo.environment
-        dryRun = env["RIHTIM_MUSIC_DRYRUN"] == "1"
-        if let path = env["RIHTIM_MUSIC_FIXTURE"], !path.isEmpty {
+        #if DEV
+        if let path = ProcessInfo.processInfo.environment["RIHTIM_MUSIC_FIXTURE"], !path.isEmpty {
             mode = .fixture
             dryRun = true
             loadFixture(path)
         }
+        #endif
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             self?.stopAll()
         }
@@ -366,7 +368,6 @@ final class NowPlayingService {
     func send(_ command: Command) {
         // Nothing playing → nothing to control (a toggle could otherwise start some app's playback).
         guard controlsAvailable, info != nil, let cmd = commandLine(for: command) else { return }
-        lastCommandLine = cmd
         // Optimistic play/pause so the UI answers immediately; the stream confirms a moment later.
         if command == .togglePlayPause, var i = info {
             let now = Date()
@@ -375,10 +376,13 @@ final class NowPlayingService {
             i.playing.toggle()
             publish(i)
         }
+        #if DEV
         if dryRun {
             NSLog("Rıhtım music dry-run: %@", cmd.joined(separator: " "))
+            lastCommandLine = cmd
             return
         }
+        #endif
         let p = Process()
         p.executableURL = URL(fileURLWithPath: cmd[0])
         p.arguments = Array(cmd.dropFirst())
@@ -396,11 +400,13 @@ final class NowPlayingService {
     /// Brings the playing app to the front (never starts playback).
     func openSource() {
         guard let url = info?.sourceAppURL else { return }
+        #if DEV
         if dryRun {
             NSLog("Rıhtım music dry-run: open %@", url.path)
             lastCommandLine = ["open", url.path]
             return
         }
+        #endif
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
 
@@ -449,6 +455,7 @@ final class NowPlayingService {
 
     // MARK: Fixture
 
+    #if DEV
     private func loadFixture(_ path: String) {
         guard let data = FileManager.default.contents(atPath: path),
               let obj = try? JSONSerialization.jsonObject(with: data) else {
@@ -464,10 +471,5 @@ final class NowPlayingService {
         }
         info = readQueue.sync { makeInfo(dict) }
     }
-
-    /// Debug window: replace the current info (fixture mode only).
-    func setFixture(_ newInfo: NowPlayingInfo?) {
-        guard mode == .fixture else { return }
-        publish(newInfo)
-    }
+    #endif
 }

@@ -1,3 +1,4 @@
+#if DEV
 import AppKit
 
 /// Test hooks, only active for isolated runs (RIHTIM_CONFIG_DIR set). Drive the same code paths
@@ -116,7 +117,6 @@ enum DockDebug {
 
     static func dump(tag: String) {
         var report = DockManager.shared.debugReport()
-        report += "\n  debugWidget teardowns=\(DockDebugWidget.teardowns)"
         for c in DockManager.shared.controllers.values.sorted(by: { $0.def.name < $1.def.name }) {
             report += "\n  -- \(c.def.name) (\(c.def.edge.rawValue))\n" + c.view.debugLayout()
         }
@@ -160,3 +160,4 @@ private final class DebugObserver: NSObject {
         DispatchQueue.main.async { DockDebug.handle(name, arg) }
     }
 }
+#endif

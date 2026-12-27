@@ -275,8 +275,6 @@ final class MusicPeekView: NSView {
     private var info: NowPlayingInfo?
     private var shownArtworkID = -1
     private var occlusionObserver: NSObjectProtocol?
-    /// Called when the view enters / leaves a window (the widget keeps the service alive meanwhile).
-    var onWindowChange: ((Bool) -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -413,7 +411,6 @@ final class MusicPeekView: NSView {
                 self?.updateAnimation()
             }
         }
-        onWindowChange?(window != nil)
         updateAnimation()
     }
 

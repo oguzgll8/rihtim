@@ -1,11 +1,12 @@
 import AppKit
 
-// CLI modes used by the build and for visual checks (no UI is started for these).
+// Used by scripts/build.sh (no UI is started).
 let args = CommandLine.arguments
 if let i = args.firstIndex(of: "--render-icon"), i + 1 < args.count {
     exit(AppIcon.renderPNG(to: URL(fileURLWithPath: args[i + 1])) ? 0 : 1)
 }
 
+#if DEV
 // Isolated self-test of the Desktop → ~/Rıhtım move (needs RIHTIM_CONFIG_DIR + RIHTIM_TEST_* dirs).
 if args.contains("--selftest-tidy"), DesktopTidy.testDir("RIHTIM_TEST_DESKTOP") != nil {
     ConfigStore.shared.load()
@@ -26,6 +27,7 @@ if args.contains("--selftest-preset"), ProcessInfo.processInfo.environment["RIHT
     }
     exit(0)
 }
+#endif
 
 let app = NSApplication.shared
 let delegate = AppDelegate()

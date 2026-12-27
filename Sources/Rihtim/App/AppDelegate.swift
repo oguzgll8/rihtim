@@ -21,7 +21,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusMenu = StatusMenu()
         DockManager.shared.start()
         if isFirstRun { Onboarding.show() }
+        #if DEV
         handleDebugArguments()
+        #endif
     }
 
     /// Clicking the app again in Finder/Launchpad opens Settings.
@@ -34,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ConfigStore.shared.saveNow()
     }
 
+    #if DEV
     /// Developer flags for visual checks:
     ///   --settings              open the settings window
     ///   --show-dock             slide all docks in and keep them visible
@@ -56,4 +59,5 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             FolderPreviewController.shared.show(item: item, anchor: anchor, edge: .left, screen: screen)
         }
     }
+    #endif
 }

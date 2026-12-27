@@ -19,7 +19,7 @@ protocol FileGridViewDelegate: AnyObject {
 
 enum GridMode: String { case grid, list }
 
-final class FileGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDelegate, NSCollectionViewDelegateFlowLayout {
+final class FileGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDelegate {
     weak var delegate: FileGridViewDelegate?
 
     static let gridItemSize = NSSize(width: 96, height: 102)
@@ -54,7 +54,7 @@ final class FileGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDe
         flowLayout.sectionInset = NSEdgeInsets(top: Self.inset, left: Self.inset, bottom: Self.inset, right: Self.inset)
         flowLayout.minimumInteritemSpacing = 0
         flowLayout.minimumLineSpacing = 2
-        flowLayout.itemSize = Self.gridItemSize
+        updateItemSize()
 
         collectionView.grid = self
         collectionView.collectionViewLayout = flowLayout
@@ -127,8 +127,15 @@ final class FileGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDe
         flowLayout.sectionInset = m == .grid
             ? NSEdgeInsets(top: Self.inset, left: Self.inset, bottom: Self.inset, right: Self.inset)
             : NSEdgeInsets(top: 4, left: 6, bottom: 6, right: 6)
+        updateItemSize()
         collectionView.reloadData()
-        flowLayout.invalidateLayout()
+    }
+
+    /// One size for all cells: the flow layout then doesn't ask for thousands of sizes one by one.
+    private func updateItemSize() {
+        let size = mode == .grid ? Self.gridItemSize
+            : NSSize(width: max(100, scrollView.contentView.bounds.width - 12), height: Self.listRowHeight)
+        if flowLayout.itemSize != size { flowLayout.itemSize = size }
     }
 
     var selectedEntries: [FileEntry] {
@@ -169,13 +176,8 @@ final class FileGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDe
 
     override func layout() {
         super.layout()
-        let w = scrollView.contentView.bounds.width
-        if w != laidOutWidth {
-            laidOutWidth = w
-            if mode == .list { flowLayout.invalidateLayout() }
-        }
+        updateItemSize()
     }
-    private var laidOutWidth: CGFloat = 0
 
     // MARK: Actions
 
@@ -202,11 +204,6 @@ final class FileGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDe
             cell.isDropTarget = ip == dropTarget
         }
         return item
-    }
-
-    func collectionView(_ cv: NSCollectionView, layout: NSCollectionViewLayout, sizeForItemAt ip: IndexPath) -> NSSize {
-        if mode == .grid { return Self.gridItemSize }
-        return NSSize(width: max(100, scrollView.contentView.bounds.width - 12), height: Self.listRowHeight)
     }
 
     // MARK: Selection → Quick Look sync
@@ -242,8 +239,13 @@ final class FileGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDe
 
     // MARK: Drop in
 
+    /// What the current drag carries and what dropping it would do. Asked on every pointer move, so only
+    /// worked out once per target (hundreds of files take tens of milliseconds).
+    private var drag: (session: Int, urls: [URL], target: URL?, copy: Bool, operation: NSDragOperation)?
+
     private func droppedURLs(_ info: NSDraggingInfo) -> [URL] {
-        (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        if let drag, drag.session == info.draggingSequenceNumber { return drag.urls }
+        return (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
     }
 
     private func wantsCopy(_ info: NSDraggingInfo) -> Bool {
@@ -264,7 +266,14 @@ final class FileGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDe
         guard !urls.isEmpty, let delegate else { dropTarget = nil; return [] }
         let ip = ipPtr.pointee as IndexPath
         let target = folderTarget(ip, opPtr.pointee, urls: urls)
-        let op = delegate.grid(self, operationFor: urls, onto: target, copy: wantsCopy(info))
+        let copy = wantsCopy(info), session = info.draggingSequenceNumber
+        let op: NSDragOperation
+        if let drag, drag.session == session, drag.target == target?.url, drag.copy == copy {
+            op = drag.operation
+        } else {
+            op = delegate.grid(self, operationFor: urls, onto: target, copy: copy)
+            drag = (session, urls, target?.url, copy, op)
+        }
         dropTarget = (target != nil && !op.isEmpty) ? ip : nil
         if target == nil {
             // Drop into the folder itself: show the insertion point at the end.
@@ -278,12 +287,12 @@ final class FileGridView: NSView, NSCollectionViewDataSource, NSCollectionViewDe
                         dropOperation: NSCollectionView.DropOperation) -> Bool {
         let urls = droppedURLs(info)
         let target = dropTarget.flatMap { $0.item < entries.count ? entries[$0.item] : nil }
-        dropTarget = nil
+        clearDropTarget()
         guard !urls.isEmpty else { return false }
         return delegate?.grid(self, acceptDrop: urls, onto: target, copy: wantsCopy(info)) ?? false
     }
 
-    fileprivate func clearDropTarget() { dropTarget = nil }
+    fileprivate func clearDropTarget() { dropTarget = nil; drag = nil }
 }
 
 /// Keyboard, click-to-open, context menu and Quick Look hosting.

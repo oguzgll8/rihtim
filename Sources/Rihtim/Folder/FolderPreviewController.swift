@@ -27,8 +27,13 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
     private var anchor = NSRect.zero
     private var edge: DockEdge = .left
     private var screen: NSScreen?
+    /// Contents of the current folder, in `sortOrder`.
     private var allEntries: [FileEntry] = []
     private var loadGeneration = 0
+    private var reloadToken = 0
+    private var loading = false
+    /// From this many entries on, listing and sorting happen off the main thread.
+    private static let bigFolder = 300
     private var missingFolder = false
 
     // Remembered per folder for this session.
@@ -54,7 +59,9 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
     override init() {
         super.init()
         buildUI()
+        #if DEV
         FolderDebugHooks.installIfNeeded()
+        #endif
     }
 
     // MARK: - Public API
@@ -148,37 +155,46 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
         }
         grid.setMode(mode)
         updateHeader()
-        // Small folders load synchronously (no flash); big ones off the main thread.
-        let count = (try? FileManager.default.contentsOfDirectory(atPath: url.path).count) ?? -1
+        // Small folders load synchronously (no flash); big ones and network folders off the main thread.
+        let remote = Volumes.isRemote(url.path)
+        let count = remote ? 0 : (try? FileManager.default.contentsOfDirectory(atPath: url.path).count) ?? -1
         if count < 0 {
+            loading = false
             missingFolder = true
             apply([], resize: resize, keepTop: keepTop, select: nil)
             return
         }
         missingFolder = false
-        let finish: ([FileEntry]) -> Void = { [weak self] entries in
+        let order = sortOrder
+        let finish: ([FileEntry]?) -> Void = { [weak self] entries in
             guard let self, gen == self.loadGeneration else { return }
-            self.apply(entries, resize: resize, keepTop: keepTop, select: select)
-            self.watch(url)
+            self.loading = false
+            self.missingFolder = entries == nil
+            self.apply(entries ?? [], resize: resize, keepTop: keepTop, select: select)
+            if entries != nil { self.watch(url) }
+            if order != self.sortOrder { self.reloadLive() }
         }
-        if count < 300 {
-            finish(FileListing.load(url) ?? [])
-        } else {
-            if resize { apply([], resize: false, keepTop: keepTop, select: nil, placeholderCount: count) }
+        loading = remote || count >= Self.bigFolder
+        if loading {
+            apply([], resize: remote && resize, keepTop: keepTop, select: nil)
             DispatchQueue.global(qos: .userInitiated).async {
-                let e = FileListing.load(url) ?? []
+                let e = FileListing.load(url, sortedBy: order)
                 DispatchQueue.main.async { finish(e) }
             }
+        } else {
+            finish(FileListing.load(url, sortedBy: order))
         }
     }
 
     private func reloadLive() {
-        guard let url = currentURL, isOpen else { return }
-        let gen = loadGeneration
+        guard let url = currentURL, isOpen, !loading else { return }
+        let gen = loadGeneration, order = sortOrder
+        reloadToken += 1
+        let token = reloadToken
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let e = FileListing.load(url)
+            let e = FileListing.load(url, sortedBy: order)
             DispatchQueue.main.async {
-                guard let self, gen == self.loadGeneration, url == self.currentURL else { return }
+                guard let self, gen == self.loadGeneration, token == self.reloadToken else { return }
                 guard let e else { self.missingFolder = true; self.applyFilter(); return }
                 self.allEntries = e
                 self.applyFilter()
@@ -190,19 +206,20 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
         watcher = DirectoryWatcher(url: url) { [weak self] in self?.reloadLive() }
     }
 
-    private func apply(_ entries: [FileEntry], resize: Bool, keepTop: Bool, select: URL?, placeholderCount: Int? = nil) {
+    private func apply(_ entries: [FileEntry], resize: Bool, keepTop: Bool, select: URL?) {
         allEntries = entries
         applyFilter(keepSelection: false)
         if let select, let i = grid.entries.firstIndex(where: { $0.url == select }) { grid.select(indices: [i]) }
-        if resize { layoutPanel(keepTop: keepTop, itemCount: placeholderCount ?? grid.entries.count) }
+        if resize { layoutPanel(keepTop: keepTop, itemCount: grid.entries.count) }
     }
 
     private func applyFilter(keepSelection: Bool = true) {
         let filtered = FileListing.filter(allEntries, query: searchField.stringValue)
-        grid.emptyText = missingFolder ? L("Klasör bulunamadı", "Folder not found")
+        grid.emptyText = loading ? L("Yükleniyor…", "Loading…")
+            : missingFolder ? L("Klasör bulunamadı", "Folder not found")
             : (searchField.stringValue.isEmpty ? L("Bu klasör boş", "This folder is empty") : L("Sonuç yok", "No results"))
         grid.emptySymbol = missingFolder ? "questionmark.folder" : (searchField.stringValue.isEmpty ? "folder" : "magnifyingglass")
-        grid.set(entries: FileListing.sorted(filtered, by: sortOrder), keepSelection: keepSelection)
+        grid.set(entries: filtered, keepSelection: keepSelection)
         updateCount()
     }
 
@@ -242,7 +259,6 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
         backButton.isBordered = false
         backButton.target = self
         backButton.action = #selector(goBack)
-        backButton.toolTip = L("Geri", "Back")
         backButton.setContentHuggingPriority(.required, for: .horizontal)
 
         folderIcon.imageScaling = .scaleProportionallyUpOrDown
@@ -266,21 +282,16 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
         sortButton.bezelStyle = .accessoryBarAction
         sortButton.isBordered = false
         (sortButton.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
-        sortButton.toolTip = L("Sırala", "Sort")
-        sortButton.menu?.delegate = nil
 
         modeControl.segmentCount = 2
         modeControl.setImage(NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: L("Simgeler", "Icons")), forSegment: 0)
         modeControl.setImage(NSImage(systemSymbolName: "list.bullet", accessibilityDescription: L("Liste", "List")), forSegment: 1)
-        modeControl.setToolTip(L("Simgeler", "Icons"), forSegment: 0)
-        modeControl.setToolTip(L("Liste", "List"), forSegment: 1)
         modeControl.trackingMode = .selectOne
         modeControl.segmentStyle = .separated
         modeControl.controlSize = .small
         modeControl.target = self
         modeControl.action = #selector(modeChanged)
 
-        finderButton.title = L("Finder'da aç", "Open in Finder")
         finderButton.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
         finderButton.imagePosition = .imageLeading
         finderButton.bezelStyle = .push
@@ -296,7 +307,6 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
         header.setHuggingPriority(.defaultLow, for: .horizontal)
         header.setCustomSpacing(4, after: backButton)
 
-        searchField.placeholderString = L("Bu klasörde ara", "Search this folder")
         searchField.delegate = self
         searchField.sendsSearchStringImmediately = true
         searchField.focusRingType = .none
@@ -371,13 +381,14 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
     private func updateHeader() {
         let url = currentURL
         backButton.isHidden = stack.count <= 1
-        folderIcon.image = url.map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSWorkspace.shared.icon(for: .folder)
+        let remote = url.map { Volumes.isRemote($0.path) } ?? false
+        folderIcon.image = url.flatMap { remote ? nil : NSWorkspace.shared.icon(forFile: $0.path) } ?? NSWorkspace.shared.icon(for: .folder)
 
         // Breadcrumb: root › … › current (the last one bold, others clickable).
         crumbs.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let names: [String] = stack.enumerated().map { i, u in
-            i == 0 ? (rootItem?.displayName ?? FileManager.default.displayName(atPath: u.path))
-                   : FileManager.default.displayName(atPath: u.path)
+            if i == 0, let rootItem { return rootItem.displayName }
+            return remote ? u.lastPathComponent : FileManager.default.displayName(atPath: u.path)
         }
         let showFrom = max(0, names.count - 3)
         if names.isEmpty { crumbs.addArrangedSubview(crumbLabel(rootItem?.displayName ?? "", depth: -1, current: true)) }
@@ -427,7 +438,7 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
 
     private func updateCount() {
         let total = allEntries.count, shown = grid.entries.count
-        countLabel.stringValue = missingFolder ? L("Bulunamadı", "Not found")
+        countLabel.stringValue = loading ? "" : missingFolder ? L("Bulunamadı", "Not found")
             : (shown == total ? Formatters.itemCount(total) : "\(shown) / " + Formatters.itemCount(total))
     }
 
@@ -476,6 +487,8 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
         if o.key == key { o.ascending.toggle() } else { o = SortOrder(key: key, ascending: key.defaultAscending) }
         sortOrder = o
         rebuildSortMenu()
+        guard allEntries.count < Self.bigFolder else { reloadLive(); return }
+        allEntries = FileListing.sorted(allEntries, by: o)
         applyFilter()
     }
 
@@ -503,11 +516,12 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
         if sender.tag >= 0 { go(toDepth: sender.tag) }
     }
 
-    /// Debug/test helper.
+    #if DEV
     func selectForTest(_ indices: [Int]) { grid.select(indices: indices) }
     func quickLookForTest() { grid.toggleQuickLook() }
     var visibleEntryNames: [String] { grid.entries.map(\.name) }
     var panelWindowNumber: Int { panel.windowNumber }
+    #endif
 
     // MARK: - Monitoring / hold
 
@@ -543,7 +557,7 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
     func grid(_ grid: FileGridView, menuFor entries: [FileEntry]) -> NSMenu? {
         if entries.isEmpty {
             let m = NSMenu()
-            m.addItem(menuItem(L("Finder'da aç", "Open in Finder"), #selector(openInFinder), symbol: "folder"))
+            m.addItem(DockMenuItem(L("Finder'da aç", "Open in Finder"), symbol: "folder") { [weak self] in self?.openInFinder() })
             return m
         }
         return FileContextMenu.make(for: entries, target: self, extra: [])
@@ -594,15 +608,6 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
             return false
         }
         return true
-    }
-
-    // MARK: - Context menu actions
-
-    private func menuItem(_ title: String, _ action: Selector, symbol: String?) -> NSMenuItem {
-        let it = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        it.target = self
-        if let symbol { it.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
-        return it
     }
 }
 

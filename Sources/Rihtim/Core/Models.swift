@@ -91,21 +91,17 @@ struct DockItem: Codable, Identifiable, Hashable {
         children = try c.decodeIfPresent([DockItem].self, forKey: .children)
     }
 
-    /// Resolves the bookmark first (follows moves/renames), falls back to the stored path.
-    var url: URL? {
-        if kind.isVirtual { return nil }
-        if let bookmark {
-            var stale = false
-            if let u = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale) {
-                return u
-            }
-        }
-        return path.isEmpty ? nil : URL(fileURLWithPath: path)
-    }
+    private var target: ItemTarget { ItemResolver.target(path: path, bookmark: bookmark) }
 
-    var exists: Bool {
-        guard let u = url else { return kind.isVirtual }
-        return FileManager.default.fileExists(atPath: u.path)
+    /// Follows moves/renames through the bookmark, falls back to the stored path (see `ItemResolver`).
+    var url: URL? { kind.isVirtual ? nil : target.url }
+
+    var exists: Bool { kind.isVirtual || target.exists }
+
+    /// kind == .app
+    var bundleID: String? {
+        let t = target
+        return t.bundleID ?? t.url.flatMap { Volumes.isRemote($0.path) ? nil : Bundle(url: $0)?.bundleIdentifier }
     }
 
     var displayName: String {
@@ -117,8 +113,8 @@ struct DockItem: Codable, Identifiable, Hashable {
         case .group: return L("Grup", "Group")
         case .runningApps: return L("Açık uygulamalar", "Open Apps")
         default:
-            guard let u = url else { return path }
-            return FileManager.default.displayName(atPath: u.path)
+            let t = target
+            return t.url == nil ? path : t.name
         }
     }
 
@@ -134,9 +130,9 @@ struct DockItem: Codable, Identifiable, Hashable {
         case .group:
             return NSImage(systemSymbolName: "square.grid.2x2.fill", accessibilityDescription: displayName) ?? NSImage()
         default:
-            guard let u = url, FileManager.default.fileExists(atPath: u.path) else {
-                return NSWorkspace.shared.icon(for: .folder)
-            }
+            let t = target
+            if let icon = t.icon { return icon }
+            guard let u = t.url, t.exists, !Volumes.isRemote(u.path) else { return NSWorkspace.shared.icon(for: .folder) }
             return NSWorkspace.shared.icon(forFile: u.path)
         }
     }
@@ -283,4 +279,6 @@ struct AppSettings: Codable {
 extension Notification.Name {
     /// Posted (main thread) after `ConfigStore.shared.settings` changes. `object` is nil.
     static let rihtimSettingsChanged = Notification.Name("RihtimSettingsChanged")
+    /// Posted (main thread) when a background look-up of a network item changed; `object` = the item's stored path.
+    static let rihtimItemResolved = Notification.Name("RihtimItemResolved")
 }

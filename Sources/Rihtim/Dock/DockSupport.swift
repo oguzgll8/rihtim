@@ -78,40 +78,11 @@ enum DockIcons {
         return ctx.makeImage()
     }
 
-    /// Shelf icon: an app-style rounded tile with a tray glyph, so it sits naturally
-    /// next to real Finder / app icons instead of a bare symbol.
-    static let shelf: NSImage = {
-        NSImage(size: NSSize(width: 256, height: 256), flipped: false) { _ in
-            let body = NSRect(x: 26, y: 26, width: 204, height: 204)
-            let path = NSBezierPath(roundedRect: body, xRadius: 46, yRadius: 46)
-            NSGraphicsContext.saveGraphicsState()
-            let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
-            shadow.shadowOffset = NSSize(width: 0, height: -4)
-            shadow.shadowBlurRadius = 8
-            shadow.set()
-            NSColor(srgbRed: 0.25, green: 0.52, blue: 0.96, alpha: 1).setFill()
-            path.fill()
-            NSGraphicsContext.restoreGraphicsState()
-            NSGradient(colors: [NSColor(srgbRed: 0.45, green: 0.74, blue: 1.0, alpha: 1),
-                                NSColor(srgbRed: 0.17, green: 0.45, blue: 0.93, alpha: 1)])?
-                .draw(in: path, angle: -90)
-            NSColor.white.withAlphaComponent(0.25).setStroke()
-            let rim = NSBezierPath(roundedRect: body.insetBy(dx: 1, dy: 1), xRadius: 45, yRadius: 45)
-            rim.lineWidth = 2
-            rim.stroke()
-            let cfg = NSImage.SymbolConfiguration(pointSize: 110, weight: .medium)
-                .applying(.init(paletteColors: [.white]))
-            if let sym = NSImage(systemSymbolName: "tray.full.fill", accessibilityDescription: nil)?.withSymbolConfiguration(cfg) {
-                let s = sym.size
-                let r = NSRect(x: body.midX - s.width / 2, y: body.midY - s.height / 2 - 4, width: s.width, height: s.height)
-                sym.draw(in: r)
-            }
-            return true
-        }
-    }()
+    static let shelf = tile(symbol: "tray.full.fill", top: NSColor(srgbRed: 0.45, green: 0.74, blue: 1.0, alpha: 1),
+                            bottom: NSColor(srgbRed: 0.17, green: 0.45, blue: 0.93, alpha: 1))
 
-    /// App-style rounded tile with a white SF Symbol (shared by the shelf look and widget fallbacks).
+    /// App-style rounded tile with a white SF Symbol (the shelf and widget fallbacks), so it sits naturally
+    /// next to real Finder / app icons.
     static func tile(symbol name: String, top: NSColor, bottom: NSColor, symbolColor: NSColor = .white) -> NSImage {
         NSImage(size: NSSize(width: 256, height: 256), flipped: false) { _ in
             let body = NSRect(x: 26, y: 26, width: 204, height: 204)
@@ -165,10 +136,7 @@ enum DockIcons {
 
     /// Group icon: a frosted rounded tile with a 2×2 grid of the first four children's real icons.
     static func group(_ children: [DockItem]) -> NSImage {
-        let icons: [NSImage] = children.prefix(4).map { child in
-            if let u = child.url, FileManager.default.fileExists(atPath: u.path) { return NSWorkspace.shared.icon(forFile: u.path) }
-            return child.icon
-        }
+        let icons = children.prefix(4).map(\.icon)
         return NSImage(size: NSSize(width: 256, height: 256), flipped: false) { _ in
             let body = NSRect(x: 22, y: 22, width: 212, height: 212)
             let path = NSBezierPath(roundedRect: body, xRadius: 50, yRadius: 50)
@@ -204,15 +172,16 @@ enum DockIcons {
     }
 }
 
-/// NSMenuItem that runs a closure.
+/// NSMenuItem that runs a closure (the menu retains the item, the item is its own target).
 final class DockMenuItem: NSMenuItem {
     private let handler: () -> Void
-    init(_ title: String, enabled: Bool = true, state: NSControl.StateValue = .off, _ handler: @escaping () -> Void) {
+    init(_ title: String, symbol: String? = nil, enabled: Bool = true, state: NSControl.StateValue = .off, _ handler: @escaping () -> Void) {
         self.handler = handler
         super.init(title: title, action: enabled ? #selector(run) : nil, keyEquivalent: "")
         self.target = self
         self.isEnabled = enabled
         self.state = state
+        if let symbol { image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
     }
     required init(coder: NSCoder) { fatalError("init(coder:) not used") }
     @objc private func run() { handler() }

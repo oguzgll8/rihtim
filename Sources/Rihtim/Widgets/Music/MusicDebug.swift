@@ -1,3 +1,4 @@
+#if DEV
 import AppKit
 
 /// `--music-test` (isolated runs): a window with the music cell at 40/52/72, the peek view in its
@@ -115,7 +116,7 @@ extension MusicWidgets {
         model.toggle()   // back to the original state for screenshots
         let w = MusicWidget()
         for item in w.menuItems() {
-            log("menu '\(item.title)' enabled=\((item.target as? NSMenuItemValidation)?.validateMenuItem(item) ?? item.isEnabled)")
+            log("menu '\(item.title)' enabled=\(item.isEnabled)")
         }
         log("label='\(w.label)' peek=\(w.peekView != nil)")
         w.teardown()
@@ -170,3 +171,4 @@ private final class DebugTile: NSView {
         label.frame = NSRect(x: 0, y: 2, width: bounds.width, height: 15)
     }
 }
+#endif

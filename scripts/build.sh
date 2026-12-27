@@ -2,6 +2,7 @@
 # Rıhtım — release build → $OUT/Rihtim.app (default build/, ad-hoc signed).
 # OUT=build-B scripts/build.sh  → separate output dir (parallel work).
 # ARCHS="arm64" scripts/build.sh → faster single-arch dev build.
+# DEV=1 scripts/build.sh → with self-tests and debug hooks, in build-dev.noindex (never ship it).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -13,7 +14,10 @@ if [[ -z "${SDKROOT:-}" && -d "$PINNED_SDK" ]]; then export SDKROOT="$PINNED_SDK
 
 VERSION="1.1.5"
 BUILD_NUMBER="8"
-OUT="$ROOT/${OUT:-build.noindex}"   # .noindex: Spotlight/Launchpad skip dev builds
+FLAGS=(-O)
+DEFAULT_OUT="build.noindex"   # .noindex: Spotlight/Launchpad skip dev builds
+if [[ "${DEV:-}" == 1 ]]; then FLAGS+=(-D DEV); DEFAULT_OUT="build-dev.noindex"; fi
+OUT="$ROOT/${OUT:-$DEFAULT_OUT}"
 ARCHS="${ARCHS:-arm64 x86_64}"
 APP="$OUT/Rihtim.app"
 
@@ -23,7 +27,7 @@ while IFS= read -r f; do SOURCES+=("$f"); done < <(find "$ROOT/Sources/Rihtim" -
 BINS=()
 for arch in $ARCHS; do
     echo "▸ swiftc ($arch)"
-    swiftc -O -swift-version 5 -module-name Rihtim -target "$arch-apple-macos14.0" \
+    swiftc "${FLAGS[@]}" -swift-version 5 -module-name Rihtim -target "$arch-apple-macos14.0" \
         "${SOURCES[@]}" -o "$OUT/Rihtim-$arch"
     BINS+=("$OUT/Rihtim-$arch")
 done

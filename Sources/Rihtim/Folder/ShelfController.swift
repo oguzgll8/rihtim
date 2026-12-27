@@ -22,16 +22,17 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
     private var edge: DockEdge = .left
     private var screen: NSScreen?
     private var settingsObserver: NSObjectProtocol?
+    private var reloadToken = 0
 
     var isOpen: Bool { shown && panel.isVisible }
-    /// Called when the shelf closes (dock may resume auto-hide).
-    var onClose: (() -> Void)?
     var count: Int { ConfigStore.shared.settings.shelfPaths.count }
 
     override init() {
         super.init()
         buildUI()
+        #if DEV
         FolderDebugHooks.installIfNeeded()
+        #endif
     }
 
     func show(anchor: NSRect, edge: DockEdge, screen: NSScreen) {
@@ -67,7 +68,6 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
         settingsObserver = nil
         panel.animateOut {}
         setHold(false)
-        onClose?()
     }
 
     /// Files dropped on the shelf's dock icon (or into the shelf panel). Duplicates are ignored.
@@ -97,12 +97,30 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
         if isOpen { reload() }
     }
 
+    #if DEV
     var panelWindowNumber: Int { panel.windowNumber }
+    #endif
 
     // MARK: - UI
 
     private func reload() {
-        let entries = ConfigStore.shared.settings.shelfPaths.map { FileEntry.make(URL(fileURLWithPath: $0)) }
+        let urls = ConfigStore.shared.settings.shelfPaths.map { URL(fileURLWithPath: $0) }
+        reloadToken += 1
+        guard urls.contains(where: { Volumes.isRemote($0.path) }) else { apply(urls.map(FileEntry.make)); return }
+        // A server that is gone can block for minutes: never look there on the main thread.
+        let token = reloadToken
+        if grid.entries.isEmpty { apply([]) }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let entries = urls.map(FileEntry.make)
+            DispatchQueue.main.async {
+                guard let self, self.shown, token == self.reloadToken else { return }
+                self.apply(entries)
+                self.layoutPanel()
+            }
+        }
+    }
+
+    private func apply(_ entries: [FileEntry]) {
         grid.set(entries: entries)
         let n = entries.count
         let missing = entries.filter(\.missing).count
@@ -141,7 +159,6 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
         trayIcon.image = NSImage(systemSymbolName: "tray.full", accessibilityDescription: nil)
         trayIcon.symbolConfiguration = .init(pointSize: 17, weight: .regular)
         trayIcon.contentTintColor = .secondaryLabelColor
-        titleLabel.stringValue = L("Raf", "Shelf")
         titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
         countLabel.font = .systemFont(ofSize: 11)
         countLabel.textColor = .secondaryLabelColor
@@ -150,14 +167,11 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
         titles.alignment = .leading
         titles.spacing = 0
 
-        clearButton.title = L("Rafı temizle", "Clear Shelf")
         clearButton.bezelStyle = .push
         clearButton.controlSize = .small
         clearButton.font = .systemFont(ofSize: 11)
         clearButton.target = self
         clearButton.action = #selector(clearAll)
-        clearButton.toolTip = L("Yalnızca raftaki bağlantıları kaldırır; dosyalar yerinde kalır.",
-                                "Only forgets the shelf's references; the files stay where they are.")
 
         shareButton.image = NSImage(systemSymbolName: "square.and.arrow.up", accessibilityDescription: L("Paylaş", "Share"))
         shareButton.bezelStyle = .push
@@ -165,7 +179,6 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
         shareButton.imagePosition = .imageOnly
         shareButton.target = self
         shareButton.action = #selector(shareFromButton)
-        shareButton.toolTip = L("Paylaş (seçilenleri ya da hepsini)", "Share (selected items or all)")
 
         let header = NSStackView(views: [trayIcon, titles, NSView(), shareButton, clearButton])
         header.orientation = .horizontal
@@ -177,7 +190,6 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
 
         grid.delegate = self
         grid.plainDeleteKey = true
-        grid.emptyText = L("Raf boş — dosyaları buraya sürükle", "The shelf is empty — drag files here")
         grid.emptySymbol = "tray"
         [header, sep, grid].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; root.addSubview($0) }
         NSLayoutConstraint.activate([
@@ -219,12 +231,10 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
             let all = grid.entries.filter { !$0.missing }.map(\.url)
             shareMenuItems(for: all, allItems: true).forEach(m.addItem)
             m.addItem(.separator())
-            let clear = ClosureMenuItem(L("Rafı temizle", "Clear Shelf")) { [weak self] in self?.clearAll() }
-            clear.isEnabled = count > 0
-            m.addItem(clear)
+            m.addItem(DockMenuItem(L("Rafı temizle", "Clear Shelf"), enabled: count > 0) { [weak self] in self?.clearAll() })
             return m
         }
-        let remove = ClosureMenuItem(L("Raftan kaldır", "Remove from Shelf")) { [weak self] in self?.remove(entries.map(\.url)) }
+        let remove = DockMenuItem(L("Raftan kaldır", "Remove from Shelf")) { [weak self] in self?.remove(entries.map(\.url)) }
         let urls = entries.filter { !$0.missing }.map(\.url)
         return FileContextMenu.make(for: entries, target: self, extra: shareMenuItems(for: urls, allItems: false) + [remove],
                                     includeTrash: false)
@@ -279,17 +289,17 @@ extension ShelfController: NSSharingServicePickerDelegate {
 
     /// "Paylaş…" and "AirDrop ile gönder" for a context menu.
     func shareMenuItems(for urls: [URL], allItems: Bool) -> [NSMenuItem] {
-        let share = ClosureMenuItem(allItems ? L("Tümünü paylaş…", "Share All…") : L("Paylaş…", "Share…"), symbol: "square.and.arrow.up") { [weak self] in
+        let share = DockMenuItem(allItems ? L("Tümünü paylaş…", "Share All…") : L("Paylaş…", "Share…"), symbol: "square.and.arrow.up",
+                                 enabled: !urls.isEmpty) { [weak self] in
             // After the context menu closes, so the picker can anchor to the header button.
             DispatchQueue.main.async { self?.showSharePicker(urls) }
         }
-        share.isEnabled = !urls.isEmpty
         let canAirDrop = !urls.isEmpty && (NSSharingService(named: .sendViaAirDrop)?.canPerform(withItems: urls) ?? false)
         let icon = NSSharingService(named: .sendViaAirDrop)?.image.copy() as? NSImage
         icon?.size = NSSize(width: 16, height: 16)
-        let airDrop = ClosureMenuItem(allItems ? L("Tümünü AirDrop ile gönder", "Send All via AirDrop") : L("AirDrop ile gönder", "Send via AirDrop"),
-                                      image: icon) { [weak self] in self?.sendViaAirDrop(urls) }
-        airDrop.isEnabled = canAirDrop
+        let airDrop = DockMenuItem(allItems ? L("Tümünü AirDrop ile gönder", "Send All via AirDrop") : L("AirDrop ile gönder", "Send via AirDrop"),
+                                   enabled: canAirDrop) { [weak self] in self?.sendViaAirDrop(urls) }
+        airDrop.image = icon
         return [share, airDrop]
     }
 

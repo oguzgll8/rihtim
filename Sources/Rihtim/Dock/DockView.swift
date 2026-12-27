@@ -270,19 +270,21 @@ final class DockView: NSView, NSDraggingSource {
         }
     }
 
+    #if DEV
     func debugLayout() -> String {
         cells.enumerated().map { i, c in
             let f = window.map { $0.convertToScreen(c.convert(c.iconRect, to: nil)) } ?? .zero
             var line = "  [\(i)] \(c.kind) “\(c.displayName)” icon=\(NSStringFromRect(f.integral)) size=\(Int(c.iconSize))"
             if c.running { line += " running" }
             if let b = c.badgeText { line += " badge=\(b)" }
-            if let w = c.widget { line += " " + ((w as? DockDebugWidget)?.debugInfo ?? "widget(\(type(of: w)))") }
+            if let w = c.widget { line += " " + "widget(\(type(of: w)))" }
             else if c.kind == .item(.widget) { line += " widget=fallback-tile" }
             if c.isDivider { line += " " + c.debugLine }
             if c.kind == .item(.group) { line += " children=\(c.item?.children?.count ?? 0)" }
             return line
         }.joined(separator: "\n")
     }
+    #endif
 
     // MARK: Layout
 
@@ -543,6 +545,7 @@ final class DockView: NSView, NSDraggingSource {
         }
     }
 
+    #if DEV
     /// Debug: magnify / hover as if the pointer were at `fraction` of the dock's length.
     func debugHover(fraction: CGFloat) {
         guard let g = geometry else { return }
@@ -553,6 +556,7 @@ final class DockView: NSView, NSDraggingSource {
         let p = metrics.vertical ? NSPoint(x: bg.midX, y: along) : NSPoint(x: along, y: bg.midY)
         updateHover(p, animated: true)
     }
+    #endif
 
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }

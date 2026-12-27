@@ -44,8 +44,6 @@ struct FileEntry: Hashable {
         return e
     }
 
-    var isApp: Bool { contentType?.conforms(to: .applicationBundle) == true || url.pathExtension.lowercased() == "app" }
-
     /// Images, PDFs and movies get a real Quick Look thumbnail.
     var wantsThumbnail: Bool {
         guard let t = contentType, !isFolder else { return false }
@@ -77,12 +75,13 @@ struct SortOrder: Equatable {
 
 enum FileListing {
     /// Reads a folder (no hidden files). Call off the main thread for big folders.
-    static func load(_ folder: URL) -> [FileEntry]? {
+    static func load(_ folder: URL, sortedBy order: SortOrder? = nil) -> [FileEntry]? {
         let fm = FileManager.default
         guard let urls = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: FileEntry.resourceKeys,
                                                      options: [.skipsHiddenFiles, .skipsSubdirectoryDescendants]) else { return nil }
         let keys = Set(FileEntry.resourceKeys)
-        return urls.map { FileEntry(url: $0, values: try? $0.resourceValues(forKeys: keys)) }
+        let entries = urls.map { FileEntry(url: $0, values: try? $0.resourceValues(forKeys: keys)) }
+        return order.map { sorted(entries, by: $0) } ?? entries
     }
 
     static func sorted(_ entries: [FileEntry], by order: SortOrder) -> [FileEntry] {
@@ -118,7 +117,8 @@ enum FileListing {
     static func filter(_ entries: [FileEntry], query: String) -> [FileEntry] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return entries }
-        return entries.filter { $0.name.range(of: q, options: [.caseInsensitive, .diacriticInsensitive], locale: Formatters.locale) != nil }
+        let locale = Formatters.locale
+        return entries.filter { $0.name.range(of: q, options: [.caseInsensitive, .diacriticInsensitive], locale: locale) != nil }
     }
 }
 

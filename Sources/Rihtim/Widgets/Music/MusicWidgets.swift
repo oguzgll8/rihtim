@@ -63,22 +63,28 @@ final class MusicWidget: DockWidget {
                                                       "Controls aren't available on this macOS version.")
         let playing = info?.playing == true
         var items: [NSMenuItem] = [
-            MusicMenuAction.item(playing ? L("Duraklat", "Pause") : L("Oynat", "Play"),
+            menuItem(playing ? L("Duraklat", "Pause") : L("Oynat", "Play"),
                                  symbol: playing ? "pause.fill" : "play.fill", enabled: enabled, tip: tip) {
                 NowPlayingService.shared.send(.togglePlayPause)
             },
-            MusicMenuAction.item(L("Sonraki", "Next"), symbol: "forward.fill", enabled: enabled, tip: tip) {
+            menuItem(L("Sonraki", "Next"), symbol: "forward.fill", enabled: enabled, tip: tip) {
                 NowPlayingService.shared.send(.next)
             },
-            MusicMenuAction.item(L("Önceki", "Previous"), symbol: "backward.fill", enabled: enabled, tip: tip) {
+            menuItem(L("Önceki", "Previous"), symbol: "backward.fill", enabled: enabled, tip: tip) {
                 NowPlayingService.shared.send(.previous)
             },
         ]
         let title = info?.sourceName.map { L("\($0) uygulamasını aç", "Open \($0)") } ?? L("Kaynağı aç", "Open Source App")
-        items.append(MusicMenuAction.item(title, symbol: "arrow.up.forward.app", enabled: info?.sourceAppURL != nil, tip: nil) {
+        items.append(menuItem(title, symbol: "arrow.up.forward.app", enabled: info?.sourceAppURL != nil, tip: nil) {
             NowPlayingService.shared.openSource()
         })
         return items
+    }
+
+    private func menuItem(_ title: String, symbol: String, enabled: Bool, tip: String?, _ action: @escaping () -> Void) -> NSMenuItem {
+        let item = DockMenuItem(title, symbol: symbol, enabled: enabled, action)
+        item.toolTip = tip
+        return item
     }
 
     func setActive(_ active: Bool) {
@@ -105,25 +111,5 @@ final class MusicWidget: DockWidget {
             lastPlaying = playing
             onChange?()
         }
-    }
-}
-
-/// Closure-backed menu item target (validates itself, so it works whatever the menu's autoenabling).
-final class MusicMenuAction: NSObject, NSMenuItemValidation {
-    private let block: () -> Void
-    private let enabled: Bool
-    init(_ block: @escaping () -> Void, enabled: Bool) { self.block = block; self.enabled = enabled }
-    @objc func run() { block() }
-    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { enabled }
-
-    static func item(_ title: String, symbol: String, enabled: Bool, tip: String?, _ block: @escaping () -> Void) -> NSMenuItem {
-        let target = MusicMenuAction(block, enabled: enabled)
-        let item = NSMenuItem(title: title, action: #selector(run), keyEquivalent: "")
-        item.target = target
-        item.representedObject = target   // keeps the target alive with the item
-        item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
-        item.isEnabled = enabled
-        item.toolTip = tip
-        return item
     }
 }

@@ -18,7 +18,7 @@ final class IconLoader {
     /// Callbacks waiting for the same key (cells asking twice while scrolling).
     private var waiting: [String: [(NSImage) -> Void]] = [:]
 
-    init() { cache.countLimit = 3000 }
+    init() { cache.countLimit = 1000 }   // a 64 pt Retina thumbnail is 64 KB
 
     private func key(_ e: FileEntry, _ points: CGFloat) -> String {
         "\(e.url.path)|\(Int(points))|\(e.modified?.timeIntervalSince1970 ?? 0)"

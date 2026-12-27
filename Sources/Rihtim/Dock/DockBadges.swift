@@ -2,10 +2,10 @@ import AppKit
 
 /// Experimental app notification badges without any permission: LaunchServices keeps the Dock
 /// badge text of every app as `StatusLabel`, readable with `lsappinfo info -only StatusLabel <id>`
-/// (prints e.g. `"StatusLabel"={ "label"="60" }`, or `[ NULL ]` / nothing when there is none).
+/// (prints e.g. `"StatusLabel"={ "label"="60" }`, or `[ NULL ]` when there is none).
 ///
-/// Polls every ~10 s, only while some dock is on screen and `settings.showBadges` is on; the
-/// subprocesses run off the main thread. Nothing runs while every dock is hidden.
+/// Polls every ~10 s, only while some dock is on screen and `settings.showBadges` is on, with one
+/// subprocess for all apps, off the main thread. Nothing runs while every dock is hidden.
 final class DockBadgeMonitor {
     static let shared = DockBadgeMonitor()
 
@@ -14,7 +14,9 @@ final class DockBadgeMonitor {
     private var busy = false
     /// bundle id → badge text, from the last poll.
     private(set) var current: [String: String] = [:]
+    #if DEV
     private(set) var polls = 0
+    #endif
 
     var isActive: Bool { timer != nil }
 
@@ -49,13 +51,14 @@ final class DockBadgeMonitor {
         }
         busy = true
         queue.async { [weak self] in
-            var out: [String: String] = [:]
-            for id in ids { if let l = DockBadgeMonitor.statusLabel(bundleID: id) { out[id] = l } }
+            let out = DockBadgeMonitor.readLabels(ids)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.busy = false
+                #if DEV
                 self.polls += 1
-                guard self.isActive else { return }
+                #endif
+                guard self.isActive, let out else { return }
                 if out != self.current {
                     self.current = out
                     DockManager.shared.applyBadges(out)
@@ -64,24 +67,31 @@ final class DockBadgeMonitor {
         }
     }
 
-    static func statusLabel(bundleID: String) -> String? {
+    /// Labels of all `ids` from a single `lsappinfo` run; nil when it failed or hung (killed after 3 s).
+    static func readLabels(_ ids: [String], tool: String = "/usr/bin/lsappinfo") -> [String: String]? {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/lsappinfo")
-        p.arguments = ["info", "-only", "StatusLabel", bundleID]
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = ids.flatMap { ["info", "-only", "bundleID", "-only", "StatusLabel", $0] }
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = FileHandle.nullDevice
         do { try p.run() } catch { return nil }
+        let watchdog = DispatchWorkItem { if p.isRunning { kill(p.processIdentifier, SIGKILL) } }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 3, execute: watchdog)
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        return parse(String(decoding: data, as: UTF8.self))
+        watchdog.cancel()
+        return p.terminationReason == .exit ? parse(String(decoding: data, as: UTF8.self)) : nil
     }
 
-    /// `"StatusLabel"={ "label"="60" }` → "60"; NULL / empty → nil.
-    static func parse(_ output: String) -> String? {
-        guard let r = output.range(of: #""label"="([^"]*)""#, options: .regularExpression) else { return nil }
-        let value = output[r].dropFirst("\"label\"=\"".count).dropLast()
-        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : text
+    /// `"CFBundleIdentifier"="com.x"` + `"StatusLabel"={ "label"="60" }` → ["com.x": "60"]; NULL / empty → left out.
+    /// (An app that isn't running repeats the previous app's lines, hence the id in the output.)
+    static func parse(_ output: String) -> [String: String] {
+        var labels: [String: String] = [:]
+        for m in output.matches(of: #/"CFBundleIdentifier"="([^"]+)"\s*"StatusLabel"=\{ "label"="([^"]*)"/#) {
+            let text = m.2.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { labels[String(m.1)] = text }
+        }
+        return labels
     }
 }

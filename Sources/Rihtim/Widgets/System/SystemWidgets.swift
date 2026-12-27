@@ -96,9 +96,7 @@ class SystemWidget: DockWidget, WidgetDetailProviding {
 
     /// Menu item with a closure action.
     func menuItem(_ title: String, symbol: String? = nil, checked: Bool = false, _ action: @escaping () -> Void) -> NSMenuItem {
-        let mi = ClosureMenuItem(title, symbol: symbol, handler: action)
-        mi.state = checked ? .on : .off
-        return mi
+        DockMenuItem(title, symbol: symbol, state: checked ? .on : .off, action)
     }
 }
 

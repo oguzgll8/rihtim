@@ -9,21 +9,6 @@ protocol FileContextMenuTarget: AnyObject {
     func contextDidOpenExternally()
 }
 
-/// NSMenuItem that runs a closure (the menu retains the item, the item is its own target).
-final class ClosureMenuItem: NSMenuItem {
-    private let handler: () -> Void
-
-    init(_ title: String, symbol: String? = nil, image: NSImage? = nil, handler: @escaping () -> Void) {
-        self.handler = handler
-        super.init(title: title, action: #selector(fire), keyEquivalent: "")
-        target = self
-        if let image { self.image = image } else if let symbol { self.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
-    }
-
-    required init(coder: NSCoder) { fatalError() }
-    @objc private func fire() { handler() }
-}
-
 enum FileContextMenu {
     /// Aç · Birlikte aç ▸ · Finder'da göster · Hızlı bakış · Kopyala · (extra) · Çöp sepetine taşı
     static func make(for entries: [FileEntry], target: FileContextMenuTarget, extra: [NSMenuItem],
@@ -33,9 +18,7 @@ enum FileContextMenu {
         let urls = live.map(\.url)
         weak var t = target
 
-        let open = ClosureMenuItem(L("Aç", "Open")) { t?.contextOpen(live) }
-        open.isEnabled = !live.isEmpty
-        menu.addItem(open)
+        menu.addItem(DockMenuItem(L("Aç", "Open"), enabled: !live.isEmpty) { t?.contextOpen(live) })
 
         if let first = live.first, !first.isFolder || live.count == 1 {
             let sub = NSMenu()
@@ -49,10 +32,12 @@ enum FileContextMenu {
                 if i == 0, def != nil { name += L(" (varsayılan)", " (default)") }
                 let icon = NSWorkspace.shared.icon(forFile: app.path)
                 icon.size = NSSize(width: 16, height: 16)
-                sub.addItem(ClosureMenuItem(name, image: icon) {
+                let entry = DockMenuItem(name) {
                     FileOps.open(urls, withApplicationAt: app)
                     t?.contextDidOpenExternally()
-                })
+                }
+                entry.image = icon
+                sub.addItem(entry)
                 if i == 0, def != nil, ordered.count > 1 { sub.addItem(.separator()) }
             }
             if !sub.items.isEmpty {
@@ -63,32 +48,21 @@ enum FileContextMenu {
         }
         menu.addItem(.separator())
 
-        let reveal = ClosureMenuItem(L("Finder'da göster", "Show in Finder")) {
+        menu.addItem(DockMenuItem(L("Finder'da göster", "Show in Finder"), enabled: !urls.isEmpty) {
             FileOps.revealInFinder(urls)
             t?.contextDidOpenExternally()
-        }
-        reveal.isEnabled = !urls.isEmpty
-        menu.addItem(reveal)
+        })
 
-        let ql = ClosureMenuItem(L("Hızlı bakış", "Quick Look")) { t?.contextQuickLook(live) }
-        ql.isEnabled = !urls.isEmpty
-        menu.addItem(ql)
+        menu.addItem(DockMenuItem(L("Hızlı bakış", "Quick Look"), enabled: !urls.isEmpty) { t?.contextQuickLook(live) })
 
-        let copy = ClosureMenuItem(L("Kopyala", "Copy")) { FileOps.copyToPasteboard(urls) }
-        copy.isEnabled = !urls.isEmpty
-        menu.addItem(copy)
+        menu.addItem(DockMenuItem(L("Kopyala", "Copy"), enabled: !urls.isEmpty) { FileOps.copyToPasteboard(urls) })
 
-        let path = ClosureMenuItem(L("Yolu kopyala", "Copy Path")) { FileOps.copyPaths(urls) }
-        path.isEnabled = !urls.isEmpty
-        path.image = NSImage(systemSymbolName: "doc.on.clipboard", accessibilityDescription: nil)
-        menu.addItem(path)
+        menu.addItem(DockMenuItem(L("Yolu kopyala", "Copy Path"), symbol: "doc.on.clipboard", enabled: !urls.isEmpty) { FileOps.copyPaths(urls) })
 
         if !extra.isEmpty || includeTrash { menu.addItem(.separator()) }
         extra.forEach(menu.addItem)
         if includeTrash {
-            let trash = ClosureMenuItem(L("Çöp sepetine taşı", "Move to Trash")) { t?.contextTrash(live) }
-            trash.isEnabled = !urls.isEmpty
-            menu.addItem(trash)
+            menu.addItem(DockMenuItem(L("Çöp sepetine taşı", "Move to Trash"), enabled: !urls.isEmpty) { t?.contextTrash(live) })
         }
         return menu
     }

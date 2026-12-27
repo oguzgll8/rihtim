@@ -1,3 +1,4 @@
+#if DEV
 import AppKit
 
 /// Developer-only visual checks. Active only for isolated runs (RIHTIM_CONFIG_DIR set) with
@@ -300,3 +301,4 @@ enum UISelfTest {
         statusMenu.statusButton?.performClick(nil)
     }
 }
+#endif

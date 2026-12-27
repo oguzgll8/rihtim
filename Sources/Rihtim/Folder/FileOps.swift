@@ -20,39 +20,46 @@ enum FileOps {
 
     /// Serial queue so concurrent copies never race for the same "ad 2" name.
     private static let copyQueue = DispatchQueue(label: "com.rihtim.fileops.copy", qos: .userInitiated)
+    /// Same for network folders, so a server that is gone can't hold up local copies.
+    private static let remoteQueue = DispatchQueue(label: "com.rihtim.fileops.remote", qos: .userInitiated)
 
     // MARK: - Drop
 
     /// Files dropped on a folder item. Default move (same volume) / copy (other volume); `copy` forces copy (⌥).
-    /// Moves happen immediately; copies run in the background. Returns false if nothing could be done.
+    /// Moves happen immediately; copies and anything on a network folder run in the background.
+    /// Returns false if nothing could be done.
     @discardableResult
     static func drop(_ urls: [URL], onto folder: URL, copy: Bool) -> Bool {
+        if ([folder] + urls).contains(where: { Volumes.isRemote($0.path) }) {
+            remoteQueue.async { report(plan(urls, onto: folder, forceCopy: copy).flatMap { perform([$0.0], into: folder, operation: $0.1) }) }
+            return true
+        }
         let planned = plan(urls, onto: folder, forceCopy: copy)
         guard !planned.isEmpty else { return false }
-        var ok = true
         let moves = planned.filter { $0.1 == .move }.map { $0.0 }
         let copies = planned.filter { $0.1 == .copy }.map { $0.0 }
-        for o in perform(moves, into: folder, operation: .move) where !o.ok {
-            ok = false
-            NSLog("Rıhtım: move failed \(o.source.path): \(String(describing: o.error))")
-        }
         if !copies.isEmpty {
-            copyQueue.async {
-                let failed = perform(copies, into: folder, operation: .copy).filter { !$0.ok }
-                if !failed.isEmpty {
-                    DispatchQueue.main.async { NSSound.beep() }
-                    failed.forEach { NSLog("Rıhtım: copy failed \($0.source.path): \(String(describing: $0.error))") }
-                }
-            }
+            copyQueue.async { report(perform(copies, into: folder, operation: .copy)) }
         }
-        if !ok { NSSound.beep() }
-        return ok
+        return report(perform(moves, into: folder, operation: .move))
     }
 
-    /// Synchronous move/copy following the drop rules (used by self tests; `drop` uses the same plan).
+    /// Beeps and logs when something failed; true when everything worked.
+    @discardableResult
+    private static func report(_ outcomes: [Outcome]) -> Bool {
+        let failed = outcomes.filter { !$0.ok }
+        guard !failed.isEmpty else { return true }
+        failed.forEach { NSLog("Rıhtım: \($0.operation) failed \($0.source.path): \(String(describing: $0.error))") }
+        DispatchQueue.main.async { NSSound.beep() }
+        return false
+    }
+
+    #if DEV
+    /// Synchronous move/copy following the drop rules (`drop` uses the same plan).
     static func transfer(_ urls: [URL], into folder: URL, forceCopy: Bool) -> [Outcome] {
         plan(urls, onto: folder, forceCopy: forceCopy).flatMap { perform([$0.0], into: folder, operation: $0.1) }
     }
+    #endif
 
     /// The drag operation a drop would perform (for the cursor badge). `[]` = not allowed.
     static func proposedOperation(_ urls: [URL], onto folder: URL, copy: Bool) -> NSDragOperation {

@@ -347,11 +347,13 @@ final class CPUWidget: SystemWidget {
         super.teardown()
     }
 
+    #if DEV
     /// For the gallery: fill the detail model once.
     func primeDetail() {
         model.detailOpen = true
         sampleDetail()
     }
+    #endif
 
     override func click(anchor: NSRect, edge: DockEdge, screen: NSScreen) {
         sampleDetail()

@@ -83,9 +83,11 @@ final class GroupPanelController {
         DockManager.shared.holdOpen(on)
     }
 
+    #if DEV
     var debugState: String {
         "group panel open=\(isOpen) item=\(itemID?.uuidString.prefix(8) ?? "-") frame=\(NSStringFromRect(panel.frame)) children=\(grid.count)"
     }
+    #endif
 }
 
 /// The children grid: icon + name per cell, hover highlight, click opens.
