@@ -105,7 +105,7 @@ enum SettingsBackup {
                 L("Dock'ların, profillerin ve ayarların o andaki hâline döner. Dosyalarına dokunulmaz. Şu anki ayarların önce yedeklenir.",
                   "Your docks, profiles and settings return to how they were then. Your files aren't touched. Your current settings are backed up first."),
                 button: L("Geri yükle", "Restore"), window: window) { _ in
-            importFile(b.url, window: window)
+            importFile(b.url, ownBackup: true, window: window)
         }
     }
 
@@ -248,7 +248,7 @@ enum SettingsBackup {
         if let window { panel.beginSheetModal(for: window, completionHandler: done) } else { done(panel.runModal()) }
     }
 
-    static func importFile(_ url: URL, window: NSWindow?) {
+    static func importFile(_ url: URL, ownBackup: Bool = false, window: NSWindow?) {
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
         guard size < 20_000_000, let data = try? Data(contentsOf: url) else {
             alert(L("Dosya açılamadı", "Couldn't open the file"),
@@ -263,7 +263,7 @@ enum SettingsBackup {
                     "Nothing was changed. Choose a .json file you saved with “Export Settings…”."),
                   window: window)
         case .success(let imported):
-            switch apply(imported) {
+            switch apply(ownBackup ? imported : imported.withoutVolumeBookmarks()) {
             case .success(let backup):
                 alert(L("Ayarlar içe aktarıldı", "Settings imported"),
                       L("Önceki ayarların şuraya yedeklendi: \(backup.lastPathComponent)",
@@ -303,6 +303,22 @@ enum SettingsRange {
 }
 
 extension AppSettings {
+    /// Resolving a bookmark can mount the server or disk image it names, without a click. A file from
+    /// elsewhere must not decide that, so its items on other volumes keep only their path.
+    func withoutVolumeBookmarks() -> AppSettings {
+        func item(_ i: DockItem) -> DockItem {
+            var i = i
+            if i.path.hasPrefix("/Volumes/") || Volumes.isRemote(i.path) { i.bookmark = nil }
+            i.children = i.children?.map(item)
+            return i
+        }
+        func clean(_ docks: [DockDef]) -> [DockDef] { docks.map { var d = $0; d.items = d.items.map(item); return d } }
+        var s = self
+        s.docks = clean(docks)
+        s.profiles = profiles.map { var p = $0; p.docks = clean(p.docks); return p }
+        return s
+    }
+
     /// A settings file from elsewhere can hold anything: values out of range are pulled back in and
     /// parts that make no sense are dropped, so the app always starts from something it can draw.
     func sanitized() -> AppSettings {

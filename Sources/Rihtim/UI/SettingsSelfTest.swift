@@ -88,6 +88,18 @@ enum SettingsSelfTest {
             check("shortcuts", s.toggleHotKey == nil && s.searchHotKey == nil && s.profileHotKey?.modifiers == 0x1B00)
             check("live docks get a profile", s.profiles.count == 2 && s.profiles.last?.id == s.activeProfileID && s.profiles.last?.docks.count == 2)
         } else { check("decode bad file", false) }
+        let share = """
+        {"docks":[{"items":[{"kind":"file","path":"/Volumes/yok/a","bookmark":"AAAA"},{"kind":"file","path":"/tmp/a","bookmark":"AAAA"},
+          {"kind":"group","children":[{"kind":"file","path":"/Volumes/yok/b","bookmark":"AAAA"}]}]}],
+         "profiles":[{"id":"22222222-2222-2222-2222-222222222222","name":"P","docks":[{"items":[{"kind":"file","path":"/Volumes/yok/c","bookmark":"AAAA"}]}]}]}
+        """
+        if case .success(let s) = SettingsBackup.decode(Data(share.utf8)) {
+            let t = s.withoutVolumeBookmarks()
+            check("imported file can't mount a share", t.docks[0].items[0].bookmark == nil && t.docks[0].items[2].children?[0].bookmark == nil
+                  && t.profiles[0].docks[0].items[0].bookmark == nil && t.docks[0].items[1].bookmark != nil)
+        } else { check("decode share file", false) }
+        check("absurd numbers don't crash", MusicArt.time(1e300) == "99:59:59" && MusicArt.time(.nan) == "0:00"
+              && WMO.temp(1e300) == "999°" && WMO.temp(-7.4) == "-7°")
         let good = store.settings
         check("a normal file is unchanged", (try? SettingsBackup.exportData(good.sanitized())) == (try? SettingsBackup.exportData(good)))
 
@@ -99,6 +111,15 @@ enum SettingsSelfTest {
         store.load()
         let kept = (try? FileManager.default.contentsOfDirectory(atPath: store.directory.path))?.contains { $0.hasPrefix("config.broken-") }
         check("unreadable config is copied", kept == true)
+        try? SettingsBackup.exportData(good).write(to: store.fileURL)
+        try? FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: store.fileURL.path)
+        store.load()
+        store.saveNow()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: store.directory.path)) ?? []
+        check("config without read permission is kept", names.contains {
+            let p = store.directory.appendingPathComponent($0).path
+            return $0.hasPrefix("config.broken-") && (try? FileManager.default.attributesOfItem(atPath: p))?[.posixPermissions] as? Int == 0
+        }, names.joined(separator: " "))
         try? SettingsBackup.exportData(good).write(to: store.fileURL)
         store.load()
         check("valid config loads unchanged", (try? SettingsBackup.exportData(store.settings)) == (try? SettingsBackup.exportData(good)))

@@ -173,6 +173,12 @@ enum DockSelfTest {
         check("~/Rıhtım file: file URL, move only", DockDragOut.prepare(item: left.items[4], image: NSImage()).pasteboardItem.types.contains(.fileURL)
             && DockDragOut.current!.operationMask(.outsideApplication) == .move)
 
+        // A link elsewhere that points into ~/Rıhtım (or to the Desktop) is not "ours": it must stay where it is.
+        let link = ConfigStore.shared.directory.appendingPathComponent("link.txt")
+        try? FileManager.default.createSymbolicLink(at: link, withDestinationURL: store)
+        check("link to a ~/Rıhtım file stays put", !DesktopTidy.isStored(link) && DesktopTidy.putBack(link) == nil && FileOps.exists(link))
+        try? FileManager.default.removeItem(at: link)
+
         // File moved away by Finder → item goes, no undo.
         let desk = DesktopImport.desktopURL.appendingPathComponent("dosya.txt")
         c.view.startDrag(cellIndex: index(.file))

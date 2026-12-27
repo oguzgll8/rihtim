@@ -50,7 +50,8 @@ enum MusicArt {
     }
 
     static func time(_ s: Double) -> String {
-        let t = Int(s.rounded(.down))
+        // Web pages choose these numbers: keep them in range for Int.
+        let t = s.isNaN ? 0 : Int(min(max(s, 0), 359_999))
         let h = t / 3600, m = (t % 3600) / 60, sec = t % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, sec) : String(format: "%d:%02d", m, sec)
     }

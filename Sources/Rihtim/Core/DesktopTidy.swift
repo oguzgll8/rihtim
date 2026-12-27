@@ -23,12 +23,18 @@ enum DesktopTidy {
         u.standardizedFileURL.resolvingSymlinksInPath().path
     }
 
-    static func isOnDesktop(_ u: URL) -> Bool { parent(u) == norm(DesktopImport.desktopURL) }
+    /// The folder of the item itself counts too: a link elsewhere that points here must not be moved.
+    private static func isIn(_ folder: URL, _ u: URL) -> Bool {
+        let f = norm(folder)
+        return parent(u) == f && norm(u.deletingLastPathComponent()) == f
+    }
+
+    static func isOnDesktop(_ u: URL) -> Bool { isIn(DesktopImport.desktopURL, u) }
 
     /// True when the item lives in ~/Rıhtım (it came from the Desktop).
     static func isStored(_ u: URL?) -> Bool {
         guard let u else { return false }
-        return parent(u) == norm(storeURL)
+        return isIn(storeURL, u)
     }
 
     /// Same for a path whose file may be gone already.

@@ -21,14 +21,15 @@ final class ConfigStore {
 
     func load() {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        guard let data = try? Data(contentsOf: fileURL) else { return }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         do {
-            settings = try JSONDecoder().decode(AppSettings.self, from: data).sanitized()
+            settings = try JSONDecoder().decode(AppSettings.self, from: Data(contentsOf: fileURL)).sanitized()
         } catch {
-            // Keep a copy of an unreadable file instead of silently overwriting it.
-            let bad = directory.appendingPathComponent("config.broken-\(Int(Date().timeIntervalSince1970)).json")
-            try? FileManager.default.copyItem(at: fileURL, to: bad)
-            NSLog("Rıhtım: config unreadable, kept copy at \(bad.path): \(error)")
+            // Keep an unreadable file instead of silently overwriting it (moving works without read permission).
+            let name = URL(fileURLWithPath: "config.broken-\(Int(Date().timeIntervalSince1970)).json")
+            let bad = FileOps.uniqueDestination(for: name, in: directory)
+            try? FileManager.default.moveItem(at: fileURL, to: bad)
+            NSLog("Rıhtım: config unreadable, kept it as \(bad.path): \(error)")
         }
     }
 

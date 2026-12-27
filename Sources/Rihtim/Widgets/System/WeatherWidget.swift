@@ -265,7 +265,9 @@ enum WMO {
         }
     }
 
-    static func temp(_ t: Double) -> String { "\(Int(t.rounded()))°" }
+    /// Whole number for display; a broken server answer can't overflow Int.
+    static func whole(_ v: Double) -> Int { Int(min(max(v, -999), 999).rounded()) }
+    static func temp(_ t: Double) -> String { "\(whole(t))°" }
 }
 
 // MARK: - Widget
@@ -489,8 +491,8 @@ struct WeatherDetailView: View {
 
             VStack(spacing: 6) {
                 if let f = r.feels { StatRow(title: L("Hissedilen", "Feels like"), value: WMO.temp(f)) }
-                if let w = r.wind { StatRow(title: L("Rüzgâr", "Wind"), value: L("\(Int(w.rounded())) km/sa", "\(Int(w.rounded())) km/h")) }
-                if let h = r.humidity { StatRow(title: L("Nem", "Humidity"), value: WidgetFormat.percent(Int(h.rounded()))) }
+                if let w = r.wind { StatRow(title: L("Rüzgâr", "Wind"), value: L("\(WMO.whole(w)) km/sa", "\(WMO.whole(w)) km/h")) }
+                if let h = r.humidity { StatRow(title: L("Nem", "Humidity"), value: WidgetFormat.percent(WMO.whole(h))) }
             }
             .padding(.horizontal, 4)
             .padding(.top, 12)
