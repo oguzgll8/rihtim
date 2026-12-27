@@ -28,18 +28,22 @@ final class DockHotKeys {
             current = []
         } else {
             let s = ConfigStore.shared.settings
-            apply(toggle: s.toggleHotKey, search: s.searchHotKey)
+            apply(toggle: s.toggleHotKey, search: s.searchHotKey, profile: s.profileHotKey)
         }
     }
 
-    func apply(toggle: HotKeyDef?, search: HotKeyDef?) {
-        let wanted = [toggle, search]
+    func apply(toggle: HotKeyDef?, search: HotKeyDef?, profile: HotKeyDef?) {
+        let wanted = [toggle, search, profile]
         guard !suspended, wanted != current else { return }
         current = wanted
         unregisterAll()
         installHandlerIfNeeded()
-        register(id: 1, toggle) { DockManager.shared.toggleAll() }
+        register(id: 1, toggle) { DockManager.shared.toggleAll(keyboard: true) }
         register(id: 2, search) { SearchController.shared.show() }
+        register(id: 3, profile) {
+            guard ConfigStore.shared.settings.profiles.count > 1 else { return }
+            ConfigStore.shared.update { $0.switchToNextProfile() }
+        }
     }
 
     func fire(_ id: UInt32) { actions[id]?() }

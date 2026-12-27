@@ -28,6 +28,8 @@ final class DockItemCell: NSView {
     /// App notification badge (lsappinfo StatusLabel), nil = none.
     var appBadge: String? { didSet { if appBadge != oldValue { updateBadge() } } }
     private var widgetActive = false
+    /// Set by the dock: depends on the dock's own background style.
+    var labelShadow = Theme.labelShadow { didSet { label.shadow = labelShadow } }
 
     private let highlightLayer = CALayer()
     private let iconLayer = CALayer()
@@ -300,7 +302,7 @@ final class DockItemCell: NSView {
             self.highlightLayer.backgroundColor = (self.dropTarget ? Theme.activeColor : Theme.hoverColor).cgColor
         }
         label.textColor = Theme.labelColor
-        label.shadow = Theme.labelShadow
+        label.shadow = labelShadow
     }
 
     private func updateHighlight() {

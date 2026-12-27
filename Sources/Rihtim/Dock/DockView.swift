@@ -27,12 +27,18 @@ final class DockView: NSView, NSDraggingSource {
     private var pressIndex: Int?
     private var mouseDownPoint: NSPoint = .zero
     private var dragSourceIndex: Int?
-    /// Item dragged out of the dock that lives in ~/Rıhtım: Finder may move it (e.g. onto the Desktop).
-    private var dragOut: (id: UUID, path: String)?
     private var gapCell: Int?
     private var dropTargetIndex: Int?
     private var externalDragHold = false
+    private var lastAutoScroll = Date.distantPast
     private var trackingArea: NSTrackingArea?
+
+    /// Cell with the keyboard focus (only while the dock was opened with the hot key).
+    private(set) var keyIndex: Int?
+    private let keyRing = NSView()
+
+    /// Look of this dock (nil fields follow the global settings).
+    var style = DockStyle() { didSet { if style != oldValue { applyStyle() } } }
 
     /// settings.motionSpeed.factor (set by the controller).
     var motionFactor: CGFloat = 1
@@ -67,7 +73,6 @@ final class DockView: NSView, NSDraggingSource {
         bgContainer.wantsLayer = true
         // Near-transparent fill keeps the gaps between icons clickable even with the "clear" style.
         bgContainer.layer?.backgroundColor = NSColor(white: 0.5, alpha: 0.012).cgColor
-        bgContainer.layer?.cornerRadius = Theme.dockCornerRadius
         bgContainer.layer?.cornerCurve = .continuous
         slider.addSubview(bgContainer)
         installBackground()
@@ -89,6 +94,11 @@ final class DockView: NSView, NSDraggingSource {
         scrollView.isHidden = true
         slider.addSubview(scrollView)
 
+        keyRing.wantsLayer = true
+        keyRing.layer?.borderWidth = 2.5
+        keyRing.layer?.cornerRadius = Theme.hoverCornerRadius
+        keyRing.layer?.cornerCurve = .continuous
+
         registerForDraggedTypes([.fileURL, .rihtimDockItem])
     }
 
@@ -98,6 +108,28 @@ final class DockView: NSView, NSDraggingSource {
         bgView.frame = bgContainer.bounds
         bgView.autoresizingMask = [.width, .height]
         bgContainer.addSubview(bgView)
+        applyStyle()
+    }
+
+    private var cornerRadius: CGFloat { Theme.cornerRadius(for: style) }
+
+    private func applyStyle() {
+        (bgView as? ThemeBackgroundView)?.dockStyle = style
+        bgContainer.layer?.cornerRadius = cornerRadius
+        applyLabelShadow()
+        syncBackgroundLayers()
+    }
+
+    private func applyLabelShadow() {
+        let shadow = Theme.labelShadow(for: style)
+        for c in cells { c.labelShadow = shadow }
+        emptyHint.shadow = shadow
+    }
+
+    /// Rounded outline for the shadow. CGPath traps when the radius is more than half a side.
+    private func shadowPath(_ size: NSSize) -> CGPath {
+        let r = max(0, min(cornerRadius, size.width / 2, size.height / 2))
+        return CGPath(roundedRect: CGRect(origin: .zero, size: size), cornerWidth: r, cornerHeight: r, transform: nil)
     }
 
     /// Recreate the themed background (D's view follows settings live; this is a safety net).
@@ -105,7 +137,6 @@ final class DockView: NSView, NSDraggingSource {
         bgView.removeFromSuperview()
         bgView = Theme.makeDockBackground()
         installBackground()
-        bgContainer.layer?.cornerRadius = Theme.dockCornerRadius
     }
 
     override var isFlipped: Bool { false }
@@ -153,6 +184,8 @@ final class DockView: NSView, NSDraggingSource {
     private func rebuildCells(running apps: [NSRunningApplication]) {
         // Stored cell indices go stale when the cells change (e.g. an app quits while the mouse is down).
         let draggedID = dragSourceIndex.flatMap { cells.indices.contains($0) ? cells[$0].itemID : nil }
+        let gapAtSource = gapCell != nil && gapCell == dragSourceIndex
+        let keyed = keyIndex.flatMap { cells.indices.contains($0) ? cells[$0] : nil }
         var old: [UUID: DockItemCell] = [:]
         var oldRunning: [pid_t: DockItemCell] = [:]
         var search: DockItemCell?
@@ -201,7 +234,13 @@ final class DockView: NSView, NSDraggingSource {
         pressIndex = nil
         dropTargetIndex = nil
         dragSourceIndex = draggedID.flatMap { id in cells.firstIndex { $0.itemID == id } }
+        if gapAtSource { gapCell = dragSourceIndex }
+        if let i = keyIndex {
+            // The focused item went away: its neighbour takes over.
+            keyIndex = cells.firstIndex { $0 === keyed } ?? cells.indices.prefix(i + 1).last { !cells[$0].isDivider }
+        }
         reparentCells()
+        applyLabelShadow()
         updateBadges()
         controller.map { applyAppBadges(DockBadgeMonitor.shared.labels(enabled: $0.badgesEnabled)) }
     }
@@ -305,10 +344,17 @@ final class DockView: NSView, NSDraggingSource {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if bgShadow.frame != bg { bgShadow.frame = bg }
-        bgShadow.layer?.shadowPath = CGPath(roundedRect: CGRect(origin: .zero, size: bg.size),
-                                            cornerWidth: Theme.dockCornerRadius, cornerHeight: Theme.dockCornerRadius, transform: nil)
+        fitGlass()
+        bgShadow.layer?.shadowPath = shadowPath(bg.size)
         CATransaction.commit()
         markNeedsDisplay(bgView)
+    }
+
+    /// Autoresizing drifts when a layout interrupts a running one (the glass stayed 43 pt too short after
+    /// many items were added at once): the background's parts are set to the full size explicitly.
+    private func fitGlass() {
+        bgView.frame = bgContainer.bounds
+        for v in bgView.subviews where v.frame != bgView.bounds { v.frame = bgView.bounds }
     }
 
     private var layoutGeneration = 0
@@ -371,9 +417,9 @@ final class DockView: NSView, NSDraggingSource {
                 hitFill.frame = hit
                 bgContainer.frame = bg
                 bgShadow.frame = bg
+                fitGlass()
             }
-            bgShadow.layer?.shadowPath = CGPath(roundedRect: CGRect(origin: .zero, size: bg.size),
-                                                cornerWidth: Theme.dockCornerRadius, cornerHeight: Theme.dockCornerRadius, transform: nil)
+            bgShadow.layer?.shadowPath = shadowPath(bg.size)
 
             // Cells: in slider coordinates (fit) or document coordinates (overflow).
             let crossMin: CGFloat, crossMax: CGFloat
@@ -437,12 +483,14 @@ final class DockView: NSView, NSDraggingSource {
                 c.place(frame: frames[i], iconSize: L.iconSizes[i])
                 c.alphaValue = i == dragSourceIndex ? 0 : 1
             }
+            placeKeyRing()
         } completionHandler: { [weak self] in
             // Only the newest layout pass snaps the layers (hover relayouts overlap constantly).
             guard let self, self.layoutGeneration == gen else { return }
             self.syncBackgroundLayers()
         }
         CATransaction.commit()
+        if overflow { scrollContent(by: 0) }   // the content may have become shorter
         // Redraw the themed background's drawn parts (hairline) at the new size instead of stretching.
         markNeedsDisplay(bgView)
     }
@@ -471,6 +519,14 @@ final class DockView: NSView, NSDraggingSource {
             if r.contains(p) { return i }
         }
         return nil
+    }
+
+    /// Like `cellIndex(at:)`, but separators and the open-apps divider count too.
+    private func anyCellIndex(at p: NSPoint) -> Int? {
+        cellIndex(at: p) ?? cells.indices.first { i in
+            let c = cells[i]
+            return c.isDivider && i != dragSourceIndex && (c.superview.map { convert(c.frame, from: $0) } ?? c.frame).contains(p)
+        }
     }
 
     func iconRectOnScreen(_ c: DockItemCell) -> NSRect {
@@ -562,7 +618,7 @@ final class DockView: NSView, NSDraggingSource {
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
         let p = convert(event.locationInWindow, from: nil)
         mouseDownPoint = p
-        pressIndex = cellIndex(at: p)
+        pressIndex = anyCellIndex(at: p)
         if let i = pressIndex { cells[i].pressed = true }
         DockHoverBubble.shared.hide()
     }
@@ -572,10 +628,12 @@ final class DockView: NSView, NSDraggingSource {
         let p = convert(event.locationInWindow, from: nil)
         guard hypot(p.x - mouseDownPoint.x, p.y - mouseDownPoint.y) > 5 else { return }
         let c = cells[i]
-        guard let id = c.itemID else { return }
+        guard let item = c.item else { return }
         c.pressed = false
         pressIndex = nil
-        beginReorderDrag(cellIndex: i, id: id, event: event)
+        let (image, frame) = dragImage(for: c, at: p)
+        startDrag(cellIndex: i)
+        DockDragOut.begin(item: item, image: image, frame: frame, from: self, event: event)
     }
 
     override func mouseUp(with event: NSEvent) {
@@ -591,78 +649,139 @@ final class DockView: NSView, NSDraggingSource {
 
     override func rightMouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        let idx = cellIndex(at: p) ?? cells.indices.first { i in
-            let c = cells[i]; let r = c.superview.map { convert(c.frame, from: $0) } ?? c.frame
-            return c.isDivider && r.contains(p)
-        }
+        let idx = anyCellIndex(at: p)
         clearHover(animated: false)
         controller?.showMenu(for: idx.map { cells[$0] }, event: event, in: self)
     }
 
     override func scrollWheel(with event: NSEvent) {
         guard overflow else { return }
-        let clip = scrollView.contentView
-        var o = clip.bounds.origin
         let dx = event.hasPreciseScrollingDeltas ? event.scrollingDeltaX : event.scrollingDeltaX * 8
         let dy = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 8
-        let doc = docView.frame.size
-        if metrics.vertical {
-            o.y = max(0, min(doc.height - clip.bounds.height, o.y - dy))
-        } else {
-            let d = abs(dx) > abs(dy) ? dx : dy
-            o.x = max(0, min(doc.width - clip.bounds.width, o.x - d))
-        }
+        scrollContent(by: metrics.vertical || abs(dx) <= abs(dy) ? -dy : -dx)
+    }
+
+    /// Scrolls an overflowing dock towards its end (positive) or start, within the content.
+    private func scrollContent(by d: CGFloat) {
+        let clip = scrollView.contentView
+        let old = clip.bounds.origin, doc = docView.frame.size
+        var o = old
+        if metrics.vertical { o.y = max(0, min(doc.height - clip.bounds.height, o.y + d)) }
+        else { o.x = max(0, min(doc.width - clip.bounds.width, o.x + d)) }
+        guard o != old else { return }
         clip.scroll(to: o)
         scrollView.reflectScrolledClipView(clip)
     }
 
+    /// A drag near either end of an overflowing dock scrolls it (called repeatedly, also while the pointer rests).
+    private func autoScroll(at p: NSPoint) {
+        guard overflow else { return }
+        let f = scrollView.frame
+        let v = metrics.vertical ? DockDragRules.autoScroll(at: f.maxY - p.y, length: f.height, zone: 44)
+                                 : DockDragRules.autoScroll(at: p.x - f.minX, length: f.width, zone: 44)
+        let now = Date(), dt = min(0.05, now.timeIntervalSince(lastAutoScroll))
+        lastAutoScroll = now
+        if v != 0 { scrollContent(by: v * 600 * CGFloat(dt)) }
+    }
+
     // MARK: Reorder (drag source)
 
-    private func beginReorderDrag(cellIndex i: Int, id: UUID, event: NSEvent) {
-        let c = cells[i]
-        let pb = NSPasteboardItem()
-        pb.setString(id.uuidString, forType: .rihtimDockItem)
-        // Items that came from the Desktop can be dragged back out: Finder moves the file
-        // (e.g. onto the Desktop) and the item leaves the dock.
-        dragOut = nil
-        if let u = c.item?.url, DesktopTidy.isStored(u), FileManager.default.fileExists(atPath: u.path) {
-            pb.setString(u.absoluteString, forType: .fileURL)
-            dragOut = (id, u.path)
-        }
-        let di = NSDraggingItem(pasteboardWriter: pb)
-        di.setDraggingFrame(convert(c.iconRect, from: c), contents: c.dragImage())
+    /// The cell leaves its place (the gap stays until the drag is clearly away).
+    func startDrag(cellIndex i: Int) {
         controller?.hold(true)
         dragSourceIndex = i
         gapCell = i
         focus = nil
         clearHover(animated: false)
         relayout(animated: false)
-        let session = beginDraggingSession(with: [di], event: event, source: self)
-        session.animatesToStartingPositionsOnCancelOrFail = true
-        session.draggingFormation = .none
+    }
+
+    /// Image under the pointer and its frame in this view. Dividers have no icon: a small name tag instead.
+    private func dragImage(for c: DockItemCell, at p: NSPoint) -> (NSImage, NSRect) {
+        guard c.isDivider, let item = c.item else { return (c.dragImage(), convert(c.iconRect, from: c)) }
+        let text = DockUndo.name(item) as NSString
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.white]
+        let ts = text.size(withAttributes: attrs)
+        let size = NSSize(width: ceil(ts.width) + 20, height: ceil(ts.height) + 8)
+        let image = NSImage(size: size, flipped: false) { r in
+            NSColor(white: 0.25, alpha: 0.9).setFill()
+            NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2).fill()
+            text.draw(at: NSPoint(x: 10, y: 4), withAttributes: attrs)
+            return true
+        }
+        return (image, NSRect(x: p.x - size.width / 2, y: p.y - size.height / 2, width: size.width, height: size.height))
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .withinApplication ? .move : (dragOut != nil ? .move : [])
+        DockDragOut.current?.operationMask(context) ?? []
+    }
+
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) { dragMoved(to: screenPoint) }
+
+    func dragMoved(to p: NSPoint) {
+        guard let d = DockDragOut.current else { return }
+        let was = d.away
+        d.moved(to: p)
+        if d.away != was, dragSourceIndex != nil { setDropState(gap: d.away ? nil : dragSourceIndex, target: nil) }
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        if let out = dragOut, !operation.isEmpty {
-            // Finder moved the file out of ~/Rıhtım → drop the dock item. Checked twice in case Finder is slow.
-            for delay in [0.4, 1.5] {
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                    guard !FileManager.default.fileExists(atPath: out.path) else { return }
-                    guard ConfigStore.shared.settings.docks.contains(where: { $0.items.contains { $0.id == out.id } }) else { return }
-                    self?.controller?.remove(out.id)
-                }
-            }
-        }
-        dragOut = nil
+        session.animatesToStartingPositionsOnCancelOrFail = !dragEnded(at: screenPoint, operation: operation, cancelled: DockDragOut.cancelledByKey)
+    }
+
+    /// Returns true when the item was removed (nothing to animate back).
+    func dragEnded(at p: NSPoint, operation: NSDragOperation, cancelled: Bool) -> Bool {
+        let removed = DockDragOut.current?.ended(at: p, operation: operation, cancelled: cancelled) ?? false
         dragSourceIndex = nil
         gapCell = nil
         relayout(animated: true)
         controller?.hold(false)
+        return removed
     }
+
+    // MARK: Keyboard
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func keyDown(with event: NSEvent) {
+        if keyIndex == nil || controller?.keyPressed(event) != true { super.keyDown(with: event) }
+    }
+
+    func setKeyIndex(_ i: Int?) {
+        keyIndex = i.flatMap { cells.indices.contains($0) ? $0 : nil }
+        placeKeyRing()
+        guard let k = keyIndex else { DockHoverBubble.shared.hide(); return }
+        let c = cells[k]
+        if overflow {
+            let f = c.frame, v = scrollView.documentVisibleRect
+            let lo = metrics.vertical ? f.minY - v.minY : f.minX - v.minX
+            let hi = metrics.vertical ? f.maxY - v.maxY : f.maxX - v.maxX
+            scrollContent(by: lo < 0 ? lo : max(0, hi))
+        }
+        if !metrics.labels || c.isLabelTruncated || c.kind == .search {
+            DockHoverBubble.shared.show(c.displayName, anchor: iconRectOnScreen(c), edge: metrics.edge, appearance: Theme.appearance)
+        } else {
+            DockHoverBubble.shared.hide()
+        }
+        NSAccessibility.post(element: self, notification: .announcementRequested,
+                             userInfo: [.announcement: c.displayName, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+    }
+
+    private func placeKeyRing() {
+        guard let i = keyIndex, cells.indices.contains(i), let host = cells[i].superview else { keyRing.removeFromSuperview(); return }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            self.keyRing.layer?.borderColor = NSColor.controlAccentColor.cgColor
+        }
+        if host.subviews.last !== keyRing { host.addSubview(keyRing) }
+        keyRing.frame = host.convert(cells[i].iconRect.insetBy(dx: -4, dy: -4), from: cells[i])
+    }
+
+    var debugKeyRing: NSRect? { keyRing.superview == nil ? nil : keyRing.frame }
+    var debugBackground: (radius: CGFloat, style: DockStyle?) {
+        (bgContainer.layer?.cornerRadius ?? -1, (bgView as? ThemeBackgroundView)?.dockStyle)
+    }
+    var debugGlassFits: Bool { bgView.frame == bgContainer.bounds && bgView.subviews.allSatisfy { $0.frame == bgView.bounds } }
+    var debugScroll: CGFloat { metrics.vertical ? scrollView.contentView.bounds.minY : scrollView.contentView.bounds.minX }
 
     // MARK: Drop target
 
@@ -717,6 +836,7 @@ final class DockView: NSView, NSDraggingSource {
         let internalRef = internalID(sender)
         let urls = internalRef == nil ? fileURLs(sender) : []
         guard internalRef != nil || !urls.isEmpty else { setDropState(gap: nil, target: nil); return [] }
+        autoScroll(at: p)
 
         if internalRef == nil, let t = dropIntoCell(at: p) {
             setDropState(gap: nil, target: t)
@@ -735,6 +855,7 @@ final class DockView: NSView, NSDraggingSource {
     }
 
     override func draggingEnded(_ sender: NSDraggingInfo) {
+        if dragSourceIndex == nil { setDropState(gap: nil, target: nil) }
         releaseDragHold()
     }
 

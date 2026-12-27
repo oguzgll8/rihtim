@@ -54,12 +54,31 @@ enum UIActions {
     @discardableResult
     static func newDock(name: String? = nil, edge: DockEdge? = nil) -> UUID {
         let docks = ConfigStore.shared.settings.docks
-        let used = Set(docks.map(\.edge))
-        let e = edge ?? [DockEdge.left, .right, .bottom, .top].first { !used.contains($0) } ?? .right
+        let e = edge ?? freeEdge ?? .right
         let n = name ?? (docks.isEmpty ? "Dock" : "Dock \(docks.count + 1)")
         let dock = DockDef(name: n, edge: e, items: [])
         ConfigStore.shared.update { $0.docks.append(dock) }
         return dock.id
+    }
+
+    private static var freeEdge: DockEdge? {
+        let used = Set(ConfigStore.shared.settings.docks.map(\.edge))
+        return [DockEdge.left, .right, .bottom, .top].first { !used.contains($0) }
+    }
+
+    /// Copies a dock right after the original, on a free edge when there is one. Returns the copy's id.
+    static func duplicateDock(_ id: UUID) -> UUID? {
+        SettingsModel.shared.flush()
+        guard var d = ConfigStore.shared.settings.docks.first(where: { $0.id == id }) else { return nil }
+        d.id = UUID()
+        d.name = L("\(d.name) kopyası", "\(d.name) copy")
+        d.edge = freeEdge ?? d.edge
+        for i in d.items.indices { d.items[i].id = UUID() }
+        ConfigStore.shared.update { s in
+            let i = s.docks.firstIndex { $0.id == id } ?? s.docks.count - 1
+            s.docks.insert(d, at: i + 1)
+        }
+        return d.id
     }
 
     static func addShelf(to dockID: UUID) {

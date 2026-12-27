@@ -11,28 +11,45 @@ struct DocksSettingsView: View {
                 List(selection: $m.selectedDockID) {
                     ForEach(m.settings.docks) { d in
                         DockListRow(dock: d).tag(d.id)
+                            .contextMenu { DockActionsMenu(dockID: d.id, remove: { remove(d.id) }) }
                     }
+                    .onMove { from, to in ConfigStore.shared.update { $0.docks.move(fromOffsets: from, toOffset: to) } }
                 }
-                .listStyle(.sidebar)
+                .listStyle(.inset)
+                .scrollContentBackground(.hidden)
+                .onDeleteCommand { if let id = m.selectedDockID { remove(id) } }
                 Divider()
                 HStack(spacing: 2) {
                     Button { m.selectedDockID = UIActions.newDock() } label: {
                         Image(systemName: "plus").frame(width: 22, height: 20)
                     }
                     .help(L("Yeni dock", "New dock"))
-                    Button { removeSelected() } label: {
+                    .accessibilityLabel(L("Yeni dock", "New dock"))
+                    Button { if let id = m.selectedDockID { remove(id) } } label: {
                         Image(systemName: "minus").frame(width: 22, height: 20)
                     }
                     .help(L("Dock'u sil", "Delete dock"))
+                    .accessibilityLabel(L("Dock'u sil", "Delete dock"))
                     .disabled(m.selectedDockID == nil)
                     Spacer()
+                    if let id = m.selectedDockID {
+                        Menu {
+                            DockActionsMenu(dockID: id, remove: { remove(id) })
+                        } label: {
+                            Image(systemName: "ellipsis.circle").frame(width: 22, height: 20)
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .help(L("Diğer işlemler", "More actions"))
+                        .accessibilityLabel(L("Diğer dock işlemleri", "More dock actions"))
+                    }
                 }
                 .buttonStyle(.borderless)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
             }
-            .frame(width: 200)
-            .background(.background.opacity(0.4))
+            .frame(width: 180)
 
             Divider()
 
@@ -48,11 +65,10 @@ struct DocksSettingsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(width: 820, height: 660)
     }
 
-    private func removeSelected() {
-        guard let id = m.selectedDockID, let d = m.dock(id) else { return }
+    private func remove(_ id: UUID) {
+        guard let d = m.dock(id) else { return }
         let alert = NSAlert()
         alert.messageText = L("“\(d.name)” dock'u silinsin mi?", "Delete the “\(d.name)” dock?")
         alert.informativeText = L("Yalnızca dock kaldırılır; klasörler ve dosyalar yerinde kalır.",
@@ -67,12 +83,44 @@ struct DocksSettingsView: View {
     }
 }
 
+/// Duplicate / reorder / move to an edge / delete, for the list's context menu and its "…" button.
+struct DockActionsMenu: View {
+    @EnvironmentObject var m: SettingsModel
+    let dockID: UUID
+    let remove: () -> Void
+
+    var body: some View {
+        let docks = m.settings.docks
+        let i = docks.firstIndex { $0.id == dockID } ?? 0
+        Button(L("Çoğalt", "Duplicate")) { m.selectedDockID = UIActions.duplicateDock(dockID) ?? m.selectedDockID }
+        Menu(L("Kenara taşı", "Move to Edge")) {
+            ForEach([DockEdge.left, .right, .top, .bottom], id: \.self) { e in
+                Button(EdgePicker.name(e)) { ConfigStore.shared.updateDock(dockID) { $0.edge = e } }
+                    .disabled(m.dock(dockID)?.edge == e)
+            }
+        }
+        Divider()
+        Button(L("Yukarı taşı", "Move Up")) { move(i, to: i - 1) }.disabled(i == 0)
+        Button(L("Aşağı taşı", "Move Down")) { move(i, to: i + 1) }.disabled(i >= docks.count - 1)
+        Divider()
+        Button(L("Sil…", "Delete…"), role: .destructive, action: remove)
+    }
+
+    private func move(_ i: Int, to j: Int) {
+        ConfigStore.shared.update { s in
+            guard s.docks.indices.contains(i), s.docks.indices.contains(j) else { return }
+            s.docks.swapAt(i, j)
+        }
+    }
+}
+
 struct DockListRow: View {
     let dock: DockDef
     var body: some View {
         HStack(spacing: 8) {
             EdgeGlyph(edge: dock.edge, selected: false)
                 .frame(width: 24, height: 17)
+                .accessibilityLabel(EdgePicker.name(dock.edge))
             VStack(alignment: .leading, spacing: 1) {
                 Text(dock.name.isEmpty ? "Dock" : dock.name).lineLimit(1)
                 Text(dock.enabled ? L("\(dock.items.count) öğe", "\(dock.items.count) items") : L("Kapalı", "Off"))
@@ -93,10 +141,12 @@ struct DockDetailView: View {
     private var dock: DockDef { m.dock(dockID) ?? DockDef(name: "") }
 
     var body: some View {
-        Form {
+        SettingsPage {
             Section {
-                TextField(L("Ad", "Name"), text: m.bindDock(dockID, \.name, fallback: ""))
+                Draft(m.bindDockSmooth(dockID, \.name, fallback: "")) { TextField(L("Ad", "Name"), text: $0) }
+                    .settingAnchor("name")
                 Toggle(L("Açık", "Enabled"), isOn: m.bindDock(dockID, \.enabled, fallback: true))
+                    .settingAnchor("enabled")
             }
 
             Section(L("Konum", "Placement")) {
@@ -105,6 +155,7 @@ struct DockDetailView: View {
                     Spacer()
                     EdgePicker(selection: m.bindDock(dockID, \.edge, fallback: .left))
                 }
+                .settingAnchor("edge")
                 Picker(L("Ekran", "Display"), selection: m.bindDock(dockID, \.screenID, fallback: nil)) {
                     Text(L("Ana ekran", "Main display")).tag(String?.none)
                     ForEach(ScreenInfo.all) { s in
@@ -114,31 +165,48 @@ struct DockDetailView: View {
                         Text(L("Bağlı olmayan ekran", "Disconnected display")).tag(String?.some(sid))
                     }
                 }
+                .settingAnchor("screen")
                 LabeledContent(L("Kenar boyunca konum", "Position along edge")) {
                     HStack(spacing: 8) {
                         Text(dock.edge.isVertical ? L("Üst", "Top") : L("Sol", "Left"))
                             .font(.caption).foregroundStyle(.secondary)
-                        Slider(value: m.bindDock(dockID, \.position, fallback: 0.5), in: 0...1)
-                            .frame(width: 200)
+                        Draft(m.bindDockSmooth(dockID, \.position, fallback: 0.5)) { v in
+                            Slider(value: v, in: 0...1)
+                                .labelsHidden()
+                                .frame(minWidth: 100, maxWidth: 180)
+                                .accessibilityLabel(L("Kenar boyunca konum", "Position along edge"))
+                        }
                         Text(dock.edge.isVertical ? L("Alt", "Bottom") : L("Sağ", "Right"))
                             .font(.caption).foregroundStyle(.secondary)
+                        Button(L("Ortala", "Centre")) { m.bindDock(dockID, \.position, fallback: 0.5).wrappedValue = 0.5 }
+                            .controlSize(.small)
+                            .disabled(dock.position == 0.5)
                     }
                 }
+                .settingAnchor("position")
                 LabeledContent(L("Simge boyutu", "Icon size")) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "folder.fill").font(.system(size: 9)).foregroundStyle(.secondary)
-                        Slider(value: Binding(get: { dock.iconSize },
-                                              set: { v in m.bindDock(dockID, \.iconSize, fallback: 52).wrappedValue = v.rounded() }),
-                               in: 32...96)
-                            .frame(width: 200)
-                        Image(systemName: "folder.fill").font(.system(size: 15)).foregroundStyle(.secondary)
-                        Text("\(Int(dock.iconSize)) pt").monospacedDigit().foregroundStyle(.secondary)
-                            .frame(width: 44, alignment: .trailing)
+                    Draft(m.bindDockSmooth(dockID, \.iconSize, fallback: 52)) { v in
+                        HStack(spacing: 8) {
+                            Image(systemName: "folder.fill").font(.system(size: 9)).foregroundStyle(.secondary)
+                            Slider(value: Binding(get: { v.wrappedValue }, set: { v.wrappedValue = $0.rounded() }), in: SettingsRange.iconSize)
+                                .labelsHidden()
+                                .frame(minWidth: 100, maxWidth: 180)
+                                .accessibilityLabel(L("Simge boyutu", "Icon size"))
+                                .accessibilityValue("\(Int(v.wrappedValue)) pt")
+                            Image(systemName: "folder.fill").font(.system(size: 15)).foregroundStyle(.secondary)
+                            Text("\(Int(v.wrappedValue)) pt").monospacedDigit().foregroundStyle(.secondary)
+                                .frame(width: 44, alignment: .trailing)
+                        }
                     }
                 }
+                .settingAnchor("iconSize")
                 Toggle(L("Otomatik gizle", "Automatically hide"), isOn: m.bindDock(dockID, \.autoHide, fallback: true))
+                    .settingAnchor("autoHide")
                 Toggle(L("Tam ekranda gizle", "Hide in full screen"), isOn: m.bindDock(dockID, \.hideInFullscreen, fallback: true))
+                    .settingAnchor("fullscreen")
             }
+
+            DockStyleSection(dockID: dockID)
 
             Section {
                 if dock.items.isEmpty {
@@ -148,36 +216,44 @@ struct DockDetailView: View {
                 }
                 ForEach(dock.items) { item in
                     DockItemRow(dockID: dockID, item: item)
+                        .equatable()
                         .onDrag { NSItemProvider(object: item.id.uuidString as NSString) }
                         .onDrop(of: [UTType.plainText], delegate: ItemReorderDelegate(dockID: dockID, target: item.id))
                 }
             } header: {
                 HStack {
-                    Text(L("Öğeler", "Items"))
+                    Text(L("Öğeler", "Items")).settingAnchor("items")
                     Spacer()
                     Text(L("Sıralamak için sürükle", "Drag to reorder")).font(.caption).foregroundStyle(.secondary)
                 }
             } footer: {
-                HStack(spacing: 8) {
-                    Button(L("Ekle…", "Add…")) {
-                        UIActions.chooseAndAdd(to: dockID, attachedTo: SettingsWindowController.shared.settingsWindow)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Button(L("Ekle…", "Add…")) {
+                            UIActions.chooseAndAdd(to: dockID, attachedTo: SettingsWindowController.shared.settingsWindow)
+                        }
+                        Button {
+                            m.libraryDockID = dockID
+                            SettingsWindowController.shared.show(tab: .widgets)
+                        } label: {
+                            Label(L("Eklenti ekle…", "Add Widget…"), systemImage: "puzzlepiece.extension")
+                        }
+                        Spacer()
+                        Button(L("Raf ekle", "Add Shelf")) { UIActions.addShelf(to: dockID) }
+                            .disabled(dock.items.contains { $0.kind == .shelf })
+                        Button(L("Ayırıcı ekle", "Add Separator")) { UIActions.addSeparator(to: dockID) }
                     }
-                    Button {
-                        m.libraryDockID = dockID
-                        SettingsWindowController.shared.show(tab: .widgets)
-                    } label: {
-                        Label(L("Eklenti ekle…", "Add Widget…"), systemImage: "puzzlepiece.extension")
-                    }
-                    Spacer()
-                    Button(L("Raf ekle", "Add Shelf")) { UIActions.addShelf(to: dockID) }
-                        .disabled(dock.items.contains { $0.kind == .shelf })
-                    Button(L("Ayırıcı ekle", "Add Separator")) { UIActions.addSeparator(to: dockID) }
+                    .controlSize(.regular)
+                    Text(L("İpucu: bir simgeyi dock'tan uzağa sürükleyip bırakınca da kalkar, “Geri al” ile döner. Rıhtım klasöründeki bir dosyayı masaüstüne sürüklersen oraya taşınır.",
+                           "Tip: dragging an icon away from the dock removes it too, and “Undo” brings it back. A file kept in the Rıhtım folder moves to the Desktop when you drag it there."))
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .controlSize(.regular)
                 .padding(.top, 4)
             }
         }
-        .formStyle(.grouped)
     }
 }
 
@@ -204,8 +280,8 @@ struct ItemReorderDelegate: DropDelegate {
     func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
 }
 
-struct DockItemRow: View {
-    @EnvironmentObject var m: SettingsModel
+/// No model here: resolving paths and icons is slow, so a row is only redrawn when its item changes.
+struct DockItemRow: View, Equatable {
     let dockID: UUID
     let item: DockItem
     @State private var editing = false
@@ -213,6 +289,8 @@ struct DockItemRow: View {
     @FocusState private var focused: Bool
     @State private var optionsOpen = false
     @State private var groupOpen = false
+
+    static func == (a: Self, b: Self) -> Bool { a.dockID == b.dockID && a.item == b.item }
 
     private var libraryEntry: LibraryEntry? {
         switch item.kind {
@@ -253,6 +331,7 @@ struct DockItemRow: View {
             Image(systemName: "line.3.horizontal")
                 .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
+                .accessibilityHidden(true)
             icon
                 .frame(width: 30, height: 30)
             VStack(alignment: .leading, spacing: 1) {
@@ -285,6 +364,7 @@ struct DockItemRow: View {
                 }
                 .buttonStyle(.borderless)
                 .help(L("Eklenti ayarları", "Widget options"))
+                .accessibilityLabel(L("\(item.displayName) ayarları", "\(item.displayName) options"))
                 .popover(isPresented: $optionsOpen, arrowEdge: .trailing) {
                     WidgetOptionsEditor(dockID: dockID, itemID: item.id)
                 }
@@ -295,6 +375,7 @@ struct DockItemRow: View {
                 }
                 .buttonStyle(.borderless)
                 .help(L("Grubu düzenle", "Edit group"))
+                .accessibilityLabel(L("Grubu düzenle", "Edit group"))
             }
             if item.kind != .separator && !editing {
                 Button { beginRename() } label: {
@@ -302,6 +383,7 @@ struct DockItemRow: View {
                 }
                 .buttonStyle(.borderless)
                 .help(L("Etiketi değiştir", "Rename label"))
+                .accessibilityLabel(L("\(item.displayName) etiketini değiştir", "Rename \(item.displayName)"))
             }
             if !item.exists {
                 Image(systemName: "exclamationmark.triangle.fill")
@@ -319,6 +401,8 @@ struct DockItemRow: View {
             .help(DesktopTidy.isStored(item.url)
                   ? L("Dock'tan kaldır ve masaüstüne geri koy", "Remove from dock and put back on the Desktop")
                   : L("Dock'tan kaldır (dosyaya dokunulmaz)", "Remove from dock (the file is untouched)"))
+            .accessibilityLabel(L("\(item.kind == .separator ? defaultName : item.displayName): dock'tan kaldır",
+                                  "Remove \(item.kind == .separator ? defaultName : item.displayName) from the dock"))
         }
         .padding(.vertical, 1)
         .sheet(isPresented: $groupOpen) {
@@ -338,7 +422,7 @@ struct DockItemRow: View {
         .onAppear {
             // Visual checks: RIHTIM_UI_OPEN=widget-options / group-editor opens the first matching editor.
             guard UIActions.isDryRun, let want = ProcessInfo.processInfo.environment["RIHTIM_UI_OPEN"] else { return }
-            let first = m.dock(dockID)?.items.first { want == "group-editor" ? $0.kind == .group : $0.widget?.type == .link }
+            let first = ConfigStore.shared.settings.docks.first { $0.id == dockID }?.items.first { want == "group-editor" ? $0.kind == .group : $0.widget?.type == .link }
             guard first?.id == item.id else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 if want == "group-editor" { groupOpen = true } else { optionsOpen = true }
@@ -436,14 +520,7 @@ struct EdgePicker: View {
         }
     }
 
-    static func name(_ e: DockEdge) -> String {
-        switch e {
-        case .left: return L("Sol", "Left")
-        case .right: return L("Sağ", "Right")
-        case .top: return L("Üst", "Top")
-        case .bottom: return L("Alt", "Bottom")
-        }
-    }
+    static func name(_ e: DockEdge) -> String { EdgeLayout.title(e) }
 }
 
 /// A tiny screen with the dock bar on one edge.

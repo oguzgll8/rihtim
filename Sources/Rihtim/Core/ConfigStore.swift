@@ -23,7 +23,7 @@ final class ConfigStore {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         guard let data = try? Data(contentsOf: fileURL) else { return }
         do {
-            settings = try JSONDecoder().decode(AppSettings.self, from: data)
+            settings = try JSONDecoder().decode(AppSettings.self, from: data).sanitized()
         } catch {
             // Keep a copy of an unreadable file instead of silently overwriting it.
             let bad = directory.appendingPathComponent("config.broken-\(Int(Date().timeIntervalSince1970)).json")

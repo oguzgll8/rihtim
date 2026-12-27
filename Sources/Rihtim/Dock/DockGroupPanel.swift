@@ -12,7 +12,9 @@ final class GroupPanelController {
     private var root: NSView?
     private var holding = false
     private(set) var itemID: UUID?
+    private var place: (anchor: NSRect, edge: DockEdge, screen: NSScreen)?
 
+    var openFrame: NSRect? { isOpen ? panel.frame : nil }
     var isOpen: Bool { itemID != nil && panel.isVisible }
 
     private init() {
@@ -41,6 +43,7 @@ final class GroupPanelController {
         if ShelfController.shared.isOpen { ShelfController.shared.close() }
         let wasOpen = isOpen
         itemID = item.id
+        place = (anchor, edge, screen)
         titleLabel.stringValue = item.displayName
         titleLabel.textColor = Theme.labelColor
         let children = item.children ?? []
@@ -72,6 +75,13 @@ final class GroupPanelController {
         setHold(false)
     }
 
+    /// Settings changed: follows the open group's items, closes when the group is gone.
+    func sync(_ items: [DockItem]) {
+        guard isOpen, let id = itemID else { return }
+        guard let item = items.first(where: { $0.id == id }) else { close(); return }
+        if item.children ?? [] != grid.children, let p = place { show(item: item, anchor: p.anchor, edge: p.edge, screen: p.screen) }
+    }
+
     /// Opens every child (right-click → Hepsini aç).
     static func openAll(_ item: DockItem) {
         for c in item.children ?? [] where c.exists { FileOps.open(c) }
@@ -91,17 +101,20 @@ final class GroupPanelController {
 }
 
 /// The children grid: icon + name per cell, hover highlight, click opens.
-final class GroupGridView: NSView {
+final class GroupGridView: NSView, NSDraggingSource {
     static let cell = NSSize(width: 88, height: 90)
     static let icon: CGFloat = 54
 
     var onOpen: ((DockItem) -> Void)?
     var onCancel: (() -> Void)?
-    private var children: [DockItem] = []
+    private(set) var children: [DockItem] = []
     private var views: [(icon: NSImageView, label: NSTextField)] = []
     private let highlight = CALayer()
     private var hover: Int?
     private var press: Int?
+    private var pressPoint = NSPoint.zero
+    /// Child being dragged to a dock, or away to remove it.
+    private var draggedID: UUID?
     private var area: NSTrackingArea?
     private var columns = 1
 
@@ -206,8 +219,35 @@ final class GroupGridView: NSView {
     override func mouseExited(with event: NSEvent) { setHover(nil) }
 
     override func mouseDown(with event: NSEvent) {
-        press = index(at: convert(event.locationInWindow, from: nil))
+        pressPoint = convert(event.locationInWindow, from: nil)
+        press = index(at: pressPoint)
         if let p = press { views[p].icon.alphaValue = 0.6 }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        guard let i = press, draggedID == nil, hypot(p.x - pressPoint.x, p.y - pressPoint.y) > 5 else { return }
+        press = nil
+        setHover(nil)
+        let v = views[i].icon
+        guard let image = v.image?.copy() as? NSImage else { return }
+        image.size = v.frame.size
+        draggedID = children[i].id
+        v.alphaValue = 0.25
+        DockDragOut.begin(item: children[i], image: image, frame: v.frame, from: self, event: event)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        DockDragOut.current?.operationMask(context) ?? []
+    }
+
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) { DockDragOut.current?.moved(to: screenPoint) }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        let removed = DockDragOut.current?.ended(at: screenPoint, operation: operation, cancelled: DockDragOut.cancelledByKey) ?? false
+        session.animatesToStartingPositionsOnCancelOrFail = !removed
+        if let i = children.firstIndex(where: { $0.id == draggedID }) { views[i].icon.alphaValue = children[i].exists ? 1 : 0.4 }
+        draggedID = nil
     }
 
     override func mouseUp(with event: NSEvent) {

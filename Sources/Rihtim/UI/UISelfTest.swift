@@ -28,7 +28,7 @@ enum UISelfTest {
     /// Drives the same bindings / views the controls use, then saves and quits.
     private static func selfTest() {
         let m = SettingsModel.shared
-        SettingsWindowController.shared.show(tab: .general)
+        SettingsWindowController.shared.show(tab: .shortcuts)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             m.bind(\.appearance).wrappedValue = .dark
             m.bind(\.background).wrappedValue = .solid
@@ -50,7 +50,7 @@ enum UISelfTest {
             }
             // Same combination for the other action must be refused.
             let before = ConfigStore.shared.settings.searchHotKey
-            m.bindHotKey(\.searchHotKey, other: \.toggleHotKey).wrappedValue = ConfigStore.shared.settings.toggleHotKey
+            m.bindHotKey(.search).wrappedValue = ConfigStore.shared.settings.toggleHotKey
             log("duplicate refused: \(ConfigStore.shared.settings.searchHotKey == before)")
 
             m.setLaunchAtLogin(true)

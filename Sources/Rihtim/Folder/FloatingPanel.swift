@@ -8,6 +8,7 @@ import Quartz
 /// or selecting an icon), so ⌘-select + Space / arrows work after an explicit click.
 final class RihtimPanel: NSPanel {
     var onCancel: (() -> Void)?
+    var allowsKey = true
 
     init(size: NSSize = NSSize(width: 400, height: 300)) {
         super.init(contentRect: NSRect(origin: .zero, size: size),
@@ -25,7 +26,7 @@ final class RihtimPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
     }
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
     override func cancelOperation(_ sender: Any?) { onCancel?() }
 

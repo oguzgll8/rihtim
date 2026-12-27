@@ -88,6 +88,9 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
         setHold(true)
     }
 
+    /// Opened from a dock with the keyboard: the grid takes the keys.
+    func takeKeyboard() { panel.makeKey() }
+
     func close() {
         guard rootItem != nil || panel.isVisible else { return }
         monitor.stop()

@@ -28,6 +28,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         }
         #if DEV
         UISelfTest.runIfRequested(statusMenu: self)
+        SettingsSelfTest.runIfRequested(statusMenu: self)
         #endif
     }
 
@@ -105,11 +106,20 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         toggle.image = symbol("dock.rectangle")
         let search = add(L("Dosya ara…", "Search Files…"), #selector(searchFiles), hotKey: s.searchHotKey)
         search.image = symbol("magnifyingglass")
+        if let undo = DockUndo.shared.menuTitle {
+            add(undo, #selector(undoRemoval)).image = symbol("arrow.uturn.backward")
+        }
         menu.addItem(.separator())
         let layout = NSMenuItem(title: L("Yerleşim", "Layout"), action: nil, keyEquivalent: "")
         layout.image = symbol("rectangle.split.3x1")
         layout.submenu = Self.layoutMenu(target: self, action: #selector(toggleEdge(_:)))
         menu.addItem(layout)
+        if !s.profiles.isEmpty {
+            let profiles = NSMenuItem(title: L("Profil", "Profile"), action: nil, keyEquivalent: "")
+            profiles.image = symbol("square.stack.3d.up")
+            profiles.submenu = profileMenu(s)
+            menu.addItem(profiles)
+        }
         let widgets = NSMenuItem(title: L("Eklenti ekle", "Add Widget"), action: nil, keyEquivalent: "")
         widgets.image = symbol("puzzlepiece.extension")
         widgets.submenu = widgetMenu()
@@ -126,7 +136,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @discardableResult
-    private func add(_ title: String, _ action: Selector, key: String = "", hotKey: HotKeyDef? = nil) -> NSMenuItem {
+    private func add(_ title: String, _ action: Selector, key: String = "", hotKey: HotKeyDef? = nil, to target: NSMenu? = nil) -> NSMenuItem {
         let mi = NSMenuItem(title: title, action: action, keyEquivalent: key)
         mi.target = self
         if let hotKey {
@@ -135,7 +145,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         } else if !key.isEmpty {
             mi.keyEquivalentModifierMask = .command
         }
-        menu.addItem(mi)
+        (target ?? menu).addItem(mi)
         return mi
     }
 
@@ -144,6 +154,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func toggleDocks() { DockManager.shared.toggleAll() }
+    @objc private func undoRemoval() { DockUndo.shared.undo() }
     @objc private func searchFiles() { SearchController.shared.show() }
     @objc private func openSettings() { SettingsWindowController.shared.show() }
     @objc private func openAbout() { SettingsWindowController.shared.show(tab: .about) }
@@ -177,6 +188,27 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         guard let raw = sender.representedObject as? String, let e = DockEdge(rawValue: raw) else { return }
         EdgeLayout.toggle(e)
     }
+
+    private func profileMenu(_ s: AppSettings) -> NSMenu {
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        for p in s.profiles {
+            let mi = add(p.name, #selector(pickProfile(_:)), to: sub)
+            mi.representedObject = p.id
+            mi.state = p.id == s.activeProfileID ? .on : .off
+        }
+        sub.addItem(.separator())
+        add(L("Sonraki profil", "Next Profile"), #selector(nextProfile), hotKey: s.profileHotKey, to: sub).isEnabled = s.profiles.count > 1
+        add(L("Profilleri yönet…", "Manage Profiles…"), #selector(openProfiles), to: sub)
+        return sub
+    }
+
+    @objc private func pickProfile(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? UUID { ProfileActions.switchTo(id) }
+    }
+
+    @objc private func nextProfile() { ProfileActions.next() }
+    @objc private func openProfiles() { SettingsWindowController.shared.show(tab: .profiles) }
 
     /// Every library entry; adds to the first enabled dock.
     private func widgetMenu() -> NSMenu {
