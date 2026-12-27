@@ -58,6 +58,9 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
         setHold(true)
     }
 
+    /// Opened from a dock with the keyboard: the grid takes the keys.
+    func takeKeyboard() { panel.makeKey() }
+
     func close() {
         guard shown else { return }
         shown = false

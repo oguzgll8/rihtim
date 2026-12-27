@@ -31,6 +31,11 @@ enum DesktopTidy {
         return parent(u) == norm(storeURL)
     }
 
+    /// Same for a path whose file may be gone already.
+    static func isStorePath(_ path: String) -> Bool {
+        norm(URL(fileURLWithPath: path).deletingLastPathComponent()) == norm(storeURL)
+    }
+
     /// Moves Desktop items into ~/Rıhtım (when the setting is on) and returns the URLs the dock
     /// should keep. Items from elsewhere, and any move that fails, keep their original URL.
     static func adopt(_ urls: [URL]) -> [URL] {
@@ -65,18 +70,21 @@ enum DesktopTidy {
     }
 
     /// Removes an item from a dock; if it came from the Desktop it goes back there first,
-    /// so nothing is left behind in ~/Rıhtım.
+    /// so nothing is left behind in ~/Rıhtım (then there is no "Geri al": the file has moved).
     static func remove(_ item: DockItem, fromDock dockID: UUID) {
+        var undoable = true
         if isStored(item.url), let u = item.url {
             if putBack(u) == nil {
                 let a = NSAlert()
                 a.messageText = L("Masaüstüne geri konamadı", "Couldn't put it back on the Desktop")
                 a.informativeText = L("Öğe dock'ta kaldı. Dosya şurada: ", "The item stays in the dock. The file is here: ") + u.path
+                NSApp.activate()   // otherwise it can wait unseen behind other windows
                 a.runModal()
                 return
             }
+            undoable = false
         }
-        ConfigStore.shared.updateDock(dockID) { $0.items.removeAll { $0.id == item.id } }
+        DockManager.shared.removeItem(item.id, undoable: undoable)
     }
 
     static func openStoreInFinder() {
