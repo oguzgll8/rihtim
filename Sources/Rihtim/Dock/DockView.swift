@@ -132,13 +132,6 @@ final class DockView: NSView, NSDraggingSource {
         return CGPath(roundedRect: CGRect(origin: .zero, size: size), cornerWidth: r, cornerHeight: r, transform: nil)
     }
 
-    /// Recreate the themed background (D's view follows settings live; this is a safety net).
-    func refreshBackground() {
-        bgView.removeFromSuperview()
-        bgView = Theme.makeDockBackground()
-        installBackground()
-    }
-
     override var isFlipped: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
@@ -571,7 +564,6 @@ final class DockView: NSView, NSDraggingSource {
         }
     }
 
-    private var lastBubbleIndex: Int?
 
     private func updateHover(_ p: NSPoint, animated: Bool) {
         guard let g = geometry, dragSourceIndex == nil, pressIndex == nil else { return }
