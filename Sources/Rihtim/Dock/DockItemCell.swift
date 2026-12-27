@@ -42,6 +42,7 @@ final class DockItemCell: NSView {
     private var normalImage: CGImage?
     private var pressedImage: CGImage?
     private var renderedFor: (points: CGFloat, scale: CGFloat) = (0, 0)
+    private var sharpen: DispatchWorkItem?
 
     init(kind: DockCellKind, item: DockItem?, metrics: DockMetrics) {
         self.kind = kind
@@ -191,7 +192,11 @@ final class DockItemCell: NSView {
         guard newMetrics != metrics else { return }
         metrics = newMetrics
         iconSize = newMetrics.icon
-        renderedFor = (0, 0)
+        // While the size slider moves, the present picture is stretched; redrawing 20 icons per step stutters.
+        sharpen?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.sharpen = nil; self?.ensureIcon() }
+        sharpen = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
         refreshItem()
     }
 
@@ -246,7 +251,7 @@ final class DockItemCell: NSView {
         }
         guard kind.magnifies else { return }
         let points = metrics.icon * (metrics.magnify ? DockMetrics.maxScale : 1)
-        guard normalImage == nil || renderedFor != (points, scale), let img = sourceImage() else { return }
+        guard normalImage == nil || (sharpen == nil && renderedFor != (points, scale)), let img = sourceImage() else { return }
         renderedFor = (points, scale)
         normalImage = DockIcons.render(img, points: points, scale: scale)
         pressedImage = nil

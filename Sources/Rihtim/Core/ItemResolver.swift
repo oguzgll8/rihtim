@@ -40,6 +40,11 @@ enum ItemResolver {
         return known?.target ?? ItemTarget(url: URL(fileURLWithPath: path), exists: true, name: (path as NSString).lastPathComponent)
     }
 
+    /// Rıhtım itself moved files: look again at the next question instead of trusting the last half second.
+    static func expire() {
+        lock.withLock { for k in Array(entries.keys) { entries[k]?.time = 0 } }
+    }
+
     private static func resolve(_ key: Key, known: ItemTarget?, options: URL.BookmarkResolutionOptions) -> ItemTarget {
         var stale = false
         let url = key.bookmark.flatMap { try? URL(resolvingBookmarkData: $0, options: options, relativeTo: nil, bookmarkDataIsStale: &stale) }

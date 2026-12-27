@@ -47,6 +47,7 @@ enum DesktopTidy {
                 try fm.createDirectory(at: storeURL, withIntermediateDirectories: true)
                 let dest = FileOps.uniqueDestination(for: u, in: storeURL)
                 try fm.moveItem(at: u, to: dest)
+                ItemResolver.expire()
                 return dest
             } catch {
                 NSLog("Rıhtım: could not move \(u.path) off the Desktop: \(error)")
@@ -62,6 +63,7 @@ enum DesktopTidy {
         let dest = FileOps.uniqueDestination(for: u, in: DesktopImport.desktopURL)
         do {
             try FileManager.default.moveItem(at: u, to: dest)
+            ItemResolver.expire()
             return dest
         } catch {
             NSLog("Rıhtım: could not move \(u.path) back to the Desktop: \(error)")

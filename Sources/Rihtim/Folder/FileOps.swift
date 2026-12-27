@@ -90,6 +90,7 @@ enum FileOps {
 
     private static func perform(_ urls: [URL], into folder: URL, operation: Operation) -> [Outcome] {
         let fm = FileManager.default
+        defer { ItemResolver.expire() }
         return urls.map { src in
             let target = uniqueDestination(for: src, in: folder)
             do {
@@ -221,6 +222,7 @@ enum FileOps {
     static func trash(_ urls: [URL], completion: ((Bool) -> Void)? = nil) {
         guard !urls.isEmpty else { completion?(false); return }
         NSWorkspace.shared.recycle(urls) { moved, error in
+            ItemResolver.expire()
             DispatchQueue.main.async {
                 if error == nil, !moved.isEmpty {
                     trashSound?.stop()
