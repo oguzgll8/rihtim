@@ -29,7 +29,7 @@ enum Theme {
     /// Labels need the shadow when little but wallpaper is behind them.
     static func labelShadow(for style: DockStyle) -> NSShadow? {
         let bg = background(for: style)
-        guard bg != .glass, fillOpacity(for: style) < 0.5 else { return nil }
+        guard bg != .glass, fillOpacity(for: style) < 0.7 else { return nil }
         let s = NSShadow()
         s.shadowColor = NSColor.black.withAlphaComponent(0.55)
         s.shadowOffset = NSSize(width: 0, height: -0.5)
@@ -122,25 +122,19 @@ final class ThemeBackgroundView: NSView {
     enum Role { case dock, panel }
 
     let role: Role
-    /// Follows `dockStyle.cornerRadius`; defaults to `Theme.dockCornerRadius` / `Theme.panelCornerRadius`.
-    var cornerRadius: CGFloat { didSet { if cornerRadius != oldValue { refresh() } } }
+    /// Used while `dockStyle` has no radius of its own. Defaults to `Theme.dockCornerRadius` / `Theme.panelCornerRadius`.
+    var cornerRadius: CGFloat { didSet { if cornerRadius != oldValue { updateRadius() } } }
     /// Forces a style (settings previews); nil = `dockStyle.background`, then `settings.background`.
     var styleOverride: Rihtim.BackgroundStyle? { didSet { refresh() } }
     /// Per-dock look (nil fields follow the global settings).
-    var dockStyle = DockStyle() {
-        didSet {
-            guard dockStyle != oldValue else { return }
-            cornerRadius = role == .panel && dockStyle.cornerRadius == nil ? Theme.panelCornerRadius : Theme.cornerRadius(for: dockStyle)
-            refresh()
-        }
-    }
+    var dockStyle = DockStyle() { didSet { if dockStyle != oldValue { refresh() } } }
     /// Settings previews blend with the window content instead of the desktop.
     var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow { didSet { refresh() } }
 
     private let effect = NSVisualEffectView()
     private let tint = NSView()
     private let border = HairlineBorderView()
-    private var drawnRadius: CGFloat = -1
+    private(set) var drawnRadius: CGFloat = -1
     private var observer: NSObjectProtocol?
 
     init(role: Role, frame: NSRect = .zero) {
@@ -201,7 +195,8 @@ final class ThemeBackgroundView: NSView {
     /// Never rounder than a half circle on the short side.
     private func updateRadius() {
         let side = min(bounds.width, bounds.height)
-        let r = side > 0 ? min(cornerRadius, side / 2) : cornerRadius
+        let wanted = dockStyle.cornerRadius == nil ? cornerRadius : Theme.cornerRadius(for: dockStyle)
+        let r = side > 0 ? min(wanted, side / 2) : wanted
         guard r != drawnRadius else { return }
         drawnRadius = r
         effect.maskImage = Theme.maskImage(cornerRadius: r)

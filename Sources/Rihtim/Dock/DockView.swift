@@ -111,20 +111,17 @@ final class DockView: NSView, NSDraggingSource {
         applyStyle()
     }
 
-    private var cornerRadius: CGFloat { style.cornerRadius.map { max(0, CGFloat($0)) } ?? Theme.dockCornerRadius }
+    private var cornerRadius: CGFloat { Theme.cornerRadius(for: style) }
 
     private func applyStyle() {
-        if let t = bgView as? ThemeBackgroundView {
-            t.dockStyle = style
-            t.cornerRadius = cornerRadius
-        }
+        (bgView as? ThemeBackgroundView)?.dockStyle = style
         bgContainer.layer?.cornerRadius = cornerRadius
         applyLabelShadow()
         syncBackgroundLayers()
     }
 
     private func applyLabelShadow() {
-        let shadow = Theme.labelShadow(for: style.background ?? ConfigStore.shared.settings.background)
+        let shadow = Theme.labelShadow(for: style)
         for c in cells { c.labelShadow = shadow }
         emptyHint.shadow = shadow
     }

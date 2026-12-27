@@ -227,22 +227,30 @@ struct DockDetailView: View {
                     Text(L("Sıralamak için sürükle", "Drag to reorder")).font(.caption).foregroundStyle(.secondary)
                 }
             } footer: {
-                HStack(spacing: 8) {
-                    Button(L("Ekle…", "Add…")) {
-                        UIActions.chooseAndAdd(to: dockID, attachedTo: SettingsWindowController.shared.settingsWindow)
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Button(L("Ekle…", "Add…")) {
+                            UIActions.chooseAndAdd(to: dockID, attachedTo: SettingsWindowController.shared.settingsWindow)
+                        }
+                        Button {
+                            m.libraryDockID = dockID
+                            SettingsWindowController.shared.show(tab: .widgets)
+                        } label: {
+                            Label(L("Eklenti ekle…", "Add Widget…"), systemImage: "puzzlepiece.extension")
+                        }
+                        Spacer()
+                        Button(L("Raf ekle", "Add Shelf")) { UIActions.addShelf(to: dockID) }
+                            .disabled(dock.items.contains { $0.kind == .shelf })
+                        Button(L("Ayırıcı ekle", "Add Separator")) { UIActions.addSeparator(to: dockID) }
                     }
-                    Button {
-                        m.libraryDockID = dockID
-                        SettingsWindowController.shared.show(tab: .widgets)
-                    } label: {
-                        Label(L("Eklenti ekle…", "Add Widget…"), systemImage: "puzzlepiece.extension")
-                    }
-                    Spacer()
-                    Button(L("Raf ekle", "Add Shelf")) { UIActions.addShelf(to: dockID) }
-                        .disabled(dock.items.contains { $0.kind == .shelf })
-                    Button(L("Ayırıcı ekle", "Add Separator")) { UIActions.addSeparator(to: dockID) }
+                    .controlSize(.regular)
+                    Text(L("İpucu: bir simgeyi dock'tan uzağa sürükleyip bırakınca da kalkar, “Geri al” ile döner. Rıhtım klasöründeki bir dosyayı masaüstüne sürüklersen oraya taşınır.",
+                           "Tip: dragging an icon away from the dock removes it too, and “Undo” brings it back. A file kept in the Rıhtım folder moves to the Desktop when you drag it there."))
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .controlSize(.regular)
                 .padding(.top, 4)
             }
         }

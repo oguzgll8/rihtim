@@ -65,6 +65,14 @@ struct OnboardingView: View {
                     ShortcutHint(keys: HotKeyFormat.string(s.searchHotKey), text: L("Dosya ara", "Search files"))
                 }
                 HStack(spacing: 10) {
+                    Image(systemName: "hand.draw")
+                        .foregroundStyle(Color.accentColor)
+                        .frame(width: 58)
+                    Text(L("Kaldırmak için simgeyi dock'tan uzağa sürükle; “Geri al” ile döner.",
+                           "Drag an icon away from the dock to remove it; “Undo” brings it back."))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 10) {
                     Image(systemName: "puzzlepiece.extension")
                         .foregroundStyle(Color.accentColor)
                         .frame(width: 58)
@@ -114,7 +122,8 @@ struct ShortcutHint: View {
                 .padding(.vertical, 3)
                 .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(0.08)))
                 .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.primary.opacity(0.15)))
-                .frame(width: 58)
+                .fixedSize()
+                .frame(minWidth: 58)
             Text(text)
         }
     }

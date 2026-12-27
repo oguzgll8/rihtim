@@ -175,8 +175,26 @@ struct ShortcutsSettingsView: View {
                 .settingAnchor("autoHideAfter")
             }
 
+            Section {
+                ForEach(Self.dockKeys, id: \.keys) { k in
+                    LabeledContent(k.what) { Text(k.keys).foregroundStyle(.secondary) }
+                }
+            } header: {
+                Text(L("Kısayolla açılan dock'ta", "In a dock opened by shortcut")).settingAnchor("dockKeys")
+            }
+
             ResetSection(part: .shortcuts)
         }
+    }
+
+    private static var dockKeys: [(what: String, keys: String)] {
+        [(L("Öğeler arasında gez", "Move between items"), L("Ok tuşları", "Arrow keys")),
+         (L("Ada atla", "Jump to a name"), L("Adın ilk harfi", "Its first letter")),
+         (L("Aç", "Open"), L("↩ ya da Boşluk", "↩ or Space")),
+         (L("Dock'tan kaldır", "Remove from dock"), "⌫"),
+         (L("Kaldırmayı geri al", "Undo removal"), "⌘Z"),
+         (L("Sonraki dock", "Next dock"), "⇥"),
+         (L("Kapat", "Close"), "Esc")]
     }
 
     static let autoHideChoices: [Double] = [0, 2, 4, 8]

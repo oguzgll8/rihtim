@@ -190,7 +190,7 @@ enum DockSelfTest {
         // Look
         ConfigStore.shared.updateDock(left.id) { $0.style = DockStyle(background: .clear, tint: "#336699", opacity: 0.5, cornerRadius: 90) }
         wait(0.3)
-        check("style reaches the background", c.view.debugBackground.radius == 90 && c.view.debugBackground.style?.background == .clear)
+        check("style reaches the background", c.view.debugBackground.radius == Theme.maxCornerRadius && c.view.debugBackground.style?.background == .clear)
         check("clear background → label shadow, only here", c.view.cells[1].labelShadow != nil && dock(1).view.cells[1].labelShadow == nil)
         shot(c.panel, "style")
         ConfigStore.shared.updateDock(left.id) { $0.style = DockStyle() }

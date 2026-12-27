@@ -106,6 +106,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         toggle.image = symbol("dock.rectangle")
         let search = add(L("Dosya ara…", "Search Files…"), #selector(searchFiles), hotKey: s.searchHotKey)
         search.image = symbol("magnifyingglass")
+        if let undo = DockUndo.shared.menuTitle {
+            add(undo, #selector(undoRemoval)).image = symbol("arrow.uturn.backward")
+        }
         menu.addItem(.separator())
         let layout = NSMenuItem(title: L("Yerleşim", "Layout"), action: nil, keyEquivalent: "")
         layout.image = symbol("rectangle.split.3x1")
@@ -151,6 +154,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func toggleDocks() { DockManager.shared.toggleAll() }
+    @objc private func undoRemoval() { DockUndo.shared.undo() }
     @objc private func searchFiles() { SearchController.shared.show() }
     @objc private func openSettings() { SettingsWindowController.shared.show() }
     @objc private func openAbout() { SettingsWindowController.shared.show(tab: .about) }

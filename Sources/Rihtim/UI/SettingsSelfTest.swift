@@ -6,6 +6,7 @@ import SwiftUI
 ///   RIHTIM_SETTINGS_TEST=logic   PASS/FAIL checks, then quits
 ///   RIHTIM_SETTINGS_TEST=drag    cost of a slider drag with and without coalescing, then quits
 ///   RIHTIM_SETTINGS_TEST=looks   window with dock looks over a wallpaper
+///   RIHTIM_SETTINGS_TEST=dock    <config>/dock-looks.png: the real first dock in each look, light then dark (needs --show-dock)
 ///   RIHTIM_SETTINGS_QUERY / _FOCUS / _SIZE=WxH   state of the settings window for screenshots
 enum SettingsSelfTest {
     private static let env = ProcessInfo.processInfo.environment
@@ -23,6 +24,7 @@ enum SettingsSelfTest {
             case "logic": logic(statusMenu)
             case "drag": drag()
             case "looks": looks()
+            case "dock": realDock()
             default: break
             }
         }
@@ -45,6 +47,21 @@ enum SettingsSelfTest {
         check("search İ/ı", hit("İÇE AKT") == "import" && hit("ice akt") == "import" && hit("kısayolu").contains("toggle") && hit("kisayolu") == hit("kısayolu"), hit("İÇE AKT"))
         check("search English word", hit("wallpaper") == "" && hit("magnif") == "magnification", hit("magnif"))
         check("search nothing", hit("zzz") == "" && hit("  ") == "")
+
+        // Typing in the field, ↓, Return
+        SettingsWindowController.shared.show(tab: .general)
+        func pump() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
+        func field(_ v: NSView) -> NSSearchField? { (v as? NSSearchField) ?? v.subviews.lazy.compactMap(field).first }
+        pump()
+        if let f = SettingsWindowController.shared.settingsWindow?.contentView.flatMap(field), let d = f.delegate as? SettingsSearchField.Coordinator {
+            f.stringValue = "gecikme"
+            d.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: f))
+            pump()
+            _ = d.control(f, textView: NSTextView(), doCommandBy: #selector(NSResponder.moveDown(_:)))
+            pump()
+            _ = d.control(f, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+            check("search field ↓ Return", m.tab == .general && m.focus == "hideDelay", "\(m.tab) \(m.focus ?? "nil")")
+        } else { check("search field found", false) }
 
         // Imported files
         let bad = """
@@ -88,9 +105,12 @@ enum SettingsSelfTest {
         check("tint round trip", Theme.color(hex: "#0A84FF").flatMap(Theme.hex) == "#0A84FF")
         let v = ThemeBackgroundView(role: .dock, frame: NSRect(x: 0, y: 0, width: 80, height: 300))
         v.dockStyle = DockStyle(cornerRadius: 30)
-        let followed = v.cornerRadius
-        v.dockStyle = DockStyle()
-        check("corner radius follows dockStyle", followed == 30 && v.cornerRadius == Theme.dockCornerRadius)
+        let followed = v.drawnRadius
+        v.dockStyle = DockStyle(cornerRadius: 90)
+        let capped = v.drawnRadius
+        v.cornerRadius = 10
+        v.dockStyle = DockStyle(tint: "#0A84FF")
+        check("corner radius follows dockStyle, else its own", followed == 30 && capped == Theme.maxCornerRadius && v.drawnRadius == 10)
 
         // Coalescing keeps the last value, also with another write in between
         let id = store.settings.docks[0].id
@@ -129,6 +149,15 @@ enum SettingsSelfTest {
         check("rename", store.settings.profiles[1].name == "Ofis")
         ProfileActions.next()
         check("switch back", store.settings.docks.map(\.id) == liveIDs)
+
+        // Settings' minus button goes through DesktopTidy.remove, which records "Geri al".
+        let gone = store.settings.docks[0].items.first { $0.kind == .app }!
+        DesktopTidy.remove(gone, fromDock: store.settings.docks[0].id)
+        statusMenu.menuNeedsUpdate(statusMenu.statusMenu)
+        let undoTitle = DockUndo.shared.menuTitle ?? "nil"
+        check("removal can be undone from the menu", statusMenu.statusMenu.items.contains { $0.title == undoTitle }, undoTitle)
+        DockUndo.shared.undo()
+        check("undo", store.settings.docks[0].items.contains { $0.id == gone.id })
 
         // Reset and automatic backups
         store.update { $0.revealDelay = 0.9; $0.background = .clear }
@@ -192,6 +221,51 @@ enum SettingsSelfTest {
                 sl.sendAction(sl.action, to: sl.target)
             }) { NSApp.terminate(nil) }
         }
+    }
+
+    /// Captures only this process's two windows: a wallpaper and the dock panel on top of it.
+    private static func realDock() {
+        let store = ConfigStore.shared, id = store.settings.docks[0].id
+        store.updateDock(id) { $0.items = Array($0.items.prefix(4)) }
+        guard let panel = DockManager.shared.controllers[id]?.panel, let screen = panel.screen else { return }
+        let area = NSRect(x: screen.frame.maxX - 130, y: screen.frame.midY - 200, width: 130, height: 400)
+        let back = NSWindow(contentRect: area, styleMask: [.borderless], backing: .buffered, defer: false)
+        back.contentView = NSHostingView(rootView: MiniWallpaper(dark: false))
+        back.level = NSWindow.Level(rawValue: panel.level.rawValue - 1)
+        back.orderFrontRegardless()
+        let looks = [DockStyle(background: .glass), DockStyle(background: .solid), DockStyle(background: .clear),
+                     DockStyle(background: .clear, tint: "#C01020"), DockStyle(background: .clear, tint: "#FFD60A"),
+                     DockStyle(background: .clear, opacity: 0), DockStyle(background: .clear, tint: "#0A3D91", opacity: 0.6, cornerRadius: 0),
+                     DockStyle(background: .clear, opacity: 0.9, cornerRadius: 40), DockStyle(background: .glass, tint: "#0A3D91"),
+                     DockStyle(background: .solid, tint: "#FFD60A", cornerRadius: 30)]
+        let all = [AppearanceMode.light, .dark].flatMap { a in looks.map { (a, $0) } }
+        var shots: [CGImage] = []
+        let top = NSScreen.screens[0].frame.maxY - area.maxY
+        func next() {
+            guard shots.count < all.count else {
+                let w = shots[0].width, h = shots[0].height, n = looks.count
+                let ctx = CGContext(data: nil, width: w * n, height: h * 2, bitsPerComponent: 8, bytesPerRow: 0,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                for (i, s) in shots.enumerated() { ctx.draw(s, in: CGRect(x: i % n * w, y: i < n ? h : 0, width: w, height: h)) }
+                let out = store.directory.appendingPathComponent("dock-looks.png")
+                try? NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])?.write(to: out)
+                log("wrote \(out.path)")
+                NSApp.terminate(nil)
+                return
+            }
+            let (mode, style) = all[shots.count]
+            store.update { $0.appearance = mode }
+            store.updateDock(id) { $0.style = style }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                var ids = [panel, back].map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
+                let list = CFArrayCreate(nil, &ids, ids.count, nil)!
+                guard let img = CGImage(windowListFromArrayScreenBounds: CGRect(x: area.minX, y: top, width: area.width, height: area.height),
+                                        windowArray: list, imageOption: []) else { log("FAIL capture"); NSApp.terminate(nil); return }
+                shots.append(img)
+                next()
+            }
+        }
+        next()
     }
 
     private static func looks() {

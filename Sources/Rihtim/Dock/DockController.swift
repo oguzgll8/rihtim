@@ -81,7 +81,7 @@ final class DockController {
         trigger.controller = self
         view.controller = self
         panel.contentView = view
-        panel.appearance = Theme.appearance
+        panel.appearance = Theme.appearance(for: def.style)
         panel.setBehavior(hideInFullscreen: def.hideInFullscreen)
         view.style = def.style
         view.setItems(def.items, metrics: view.metrics)
@@ -135,8 +135,8 @@ final class DockController {
         }
         view.style = new.style
         view.updateBadges()
-        if keyChanged {
-            panel.appearance = Theme.appearance
+        if keyChanged || old.style != new.style {
+            panel.appearance = Theme.appearance(for: new.style)
             view.refreshItemStates()
         }
         if old.hideInFullscreen != new.hideInFullscreen { panel.setBehavior(hideInFullscreen: new.hideInFullscreen) }
@@ -431,12 +431,12 @@ final class DockController {
                 let p: DockPeekPanel
                 if let existing = peeks[id] { p = existing } else {
                     p = DockPeekPanel()
-                    p.appearance = Theme.appearance
                     p.host.onClick = { [weak self] in self?.peekClicked(id) }
                     p.host.onHover = { [weak self] inside in self?.peekHovered(id, inside) }
                     peeks[id] = p
                 }
                 p.host.setContent(pv)
+                p.appearance = Theme.appearance(for: def.style)
                 p.host.setStyle(def.style)
                 if p.frame != frame { p.setFrame(frame, display: false) }
                 if !p.isVisible {

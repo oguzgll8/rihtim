@@ -50,6 +50,7 @@ struct SettingsEntry: Identifiable {
             e(.shortcuts, "search", "Dosya ara kısayolu", "Search files shortcut", "tuş klavye keyboard hotkey"),
             e(.shortcuts, "profile", "Profil değiştirme kısayolu", "Switch profile shortcut", "tuş klavye keyboard hotkey"),
             e(.shortcuts, "autoHideAfter", "Kısayolla açılan dock saklansın", "Hide a dock opened by shortcut", "süre saniye time"),
+            e(.shortcuts, "dockKeys", "Dock'u klavyeyle kullan", "Use the dock from the keyboard", "ok tuşları geri al arrow keys undo"),
             e(.desktop, "hideIcons", "Masaüstü simgelerini gizle", "Hide desktop icons", "finder temiz clean"),
             e(.desktop, "moveDrops", "Masaüstünden sürükleyince taşı", "Move items dragged from the Desktop", "rıhtım klasörü folder"),
             e(.desktop, "store", "Rıhtım klasörü", "Rıhtım folder", "taşınanlar moved"),

@@ -325,7 +325,6 @@ struct LibraryCard: View {
                 Text(entry.blurb)
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                    .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
