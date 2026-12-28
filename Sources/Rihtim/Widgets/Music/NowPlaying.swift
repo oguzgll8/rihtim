@@ -71,7 +71,7 @@ final class NowPlayingService {
     private var holders = 0
 
     // Adapter process
-    private var process: Process?
+    private var process: AdapterProcess?
     /// Write end of the wrapper's stdin: closing it (or our death) ends the adapter.
     private var lifeline: Pipe?
     private var stopping = false
@@ -187,19 +187,14 @@ final class NowPlayingService {
     }
 
     private static func runCheck(_ paths: (script: String, framework: String)) -> Bool {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
-        p.arguments = [paths.script, paths.framework, "get", "--no-artwork"]
         let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return false }
-        let deadline = DispatchTime.now() + 5
         let done = DispatchSemaphore(value: 0)
-        p.terminationHandler = { _ in done.signal() }
-        if done.wait(timeout: deadline) == .timedOut { p.terminate(); return false }
+        var status: Int32 = -1
+        guard let p = try? AdapterProcess([paths.script, paths.framework, "get", "--no-artwork"], stdout: out,
+                                          onExit: { _, s in status = s; done.signal() }) else { return false }
+        if done.wait(timeout: .now() + 5) == .timedOut { p.terminate(); return false }
         let data = out.fileHandleForReading.readDataToEndOfFile()
-        guard p.terminationStatus == 0 else { return false }
+        guard status == 0 else { return false }
         let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         return text == "null" || (try? JSONSerialization.jsonObject(with: Data(text.utf8))) != nil
     }
@@ -219,14 +214,8 @@ final class NowPlayingService {
 
     private func startProcess() {
         guard process == nil, let paths = adapterPaths else { return }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
-        p.arguments = ["-e", Self.lifelineScript, paths.script, paths.framework, "stream", "--micros", "--debounce=60"]
         let out = Pipe()
         let life = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        p.standardInput = life
         readQueue.async { self.buffer.removeAll(); self.state = [:] }
         out.fileHandleForReading.readabilityHandler = { [weak self] fh in
             let chunk = fh.availableData
@@ -234,14 +223,12 @@ final class NowPlayingService {
             if chunk.isEmpty { fh.readabilityHandler = nil; return }
             self.readQueue.async { self.consume(chunk) }
         }
-        p.terminationHandler = { [weak self] proc in
-            let status = proc.terminationStatus, reason = proc.terminationReason
-            DispatchQueue.main.async { self?.processEnded(proc, status: status, reason: reason) }
-        }
         stopping = false
         do {
-            try p.run()
-            process = p
+            process = try AdapterProcess(["-e", Self.lifelineScript, paths.script, paths.framework, "stream", "--micros", "--debounce=60"],
+                                         stdin: life, stdout: out) { [weak self] proc, status in
+                DispatchQueue.main.async { self?.processEnded(proc, status: status) }
+            }
             lifeline = life
             startedAt = Date()
         } catch {
@@ -256,10 +243,10 @@ final class NowPlayingService {
         process = nil
         try? lifeline?.fileHandleForWriting.close()
         lifeline = nil
-        if p.isRunning { p.terminate() }
+        p.terminate()
     }
 
-    private func processEnded(_ p: Process, status: Int32, reason: Process.TerminationReason) {
+    private func processEnded(_ p: AdapterProcess, status: Int32) {
         if let current = process, current !== p { return }
         process = nil
         try? lifeline?.fileHandleForWriting.close()
@@ -269,7 +256,7 @@ final class NowPlayingService {
         failures += 1
         // Per the adapter docs a non-zero exit is fatal: don't loop on it. 128+ = killed by a signal
         // (see lifelineScript): worth a restart.
-        if reason == .exit && status != 0 && status < 128 && failures >= 2 {
+        if status != 0 && status < 128 && failures >= 2 {
             NSLog("Rıhtım music: adapter exits with \(status), using Spotify/Music notifications")
             switchToFallback()
             return
@@ -383,12 +370,7 @@ final class NowPlayingService {
             return
         }
         #endif
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: cmd[0])
-        p.arguments = Array(cmd.dropFirst())
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        try? p.run()
+        _ = try? AdapterProcess(Array(cmd.dropFirst()))
         // If the player ignored the command the stream stays silent: drop the optimistic state.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             guard let self, self.mode == .adapter, self.process != nil else { return }
