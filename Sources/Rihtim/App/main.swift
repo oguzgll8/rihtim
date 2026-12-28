@@ -1,8 +1,9 @@
 import AppKit
 
-// Used by scripts/build.sh (no UI is started).
+// Used by scripts/build.sh (no UI is started) on the bare binary. The finished app ignores it: another program
+// could use it to overwrite a file only Rıhtım may touch.
 let args = CommandLine.arguments
-if let i = args.firstIndex(of: "--render-icon"), i + 1 < args.count {
+if Bundle.main.bundleIdentifier == nil, let i = args.firstIndex(of: "--render-icon"), i + 1 < args.count {
     exit(AppIcon.renderPNG(to: URL(fileURLWithPath: args[i + 1])) ? 0 : 1)
 }
 

@@ -5,7 +5,7 @@ import ServiceManagement
 enum UIActions {
     /// Isolated test runs (RIHTIM_CONFIG_DIR set) never touch Finder or login items.
     static var isDryRun: Bool {
-        !(ProcessInfo.processInfo.environment["RIHTIM_CONFIG_DIR"] ?? "").isEmpty
+        !(testEnv("RIHTIM_CONFIG_DIR") ?? "").isEmpty
     }
 
     /// Writes a line to the console and `<config dir>/dry-run.log`.
@@ -21,16 +21,11 @@ enum UIActions {
         }
     }
 
-    static func kind(for url: URL) -> ItemKind {
-        let v = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
-        if url.pathExtension.lowercased() == "app" { return .app }
-        if v?.isDirectory == true && v?.isPackage != true { return .folder }
-        return .file
-    }
-
     /// Adds files / folders / apps, skipping paths already in that dock. Returns how many were added.
     @discardableResult
     static func add(_ urls: [URL], to dockID: UUID) -> Int {
+        // The dock can go away while the panel is open (profile switch): don't move files for nothing.
+        guard ConfigStore.shared.settings.docks.contains(where: { $0.id == dockID }) else { return 0 }
         let urls = DesktopTidy.adopt(urls)   // Desktop items move into ~/Rıhtım
         var added = 0
         ConfigStore.shared.updateDock(dockID) { d in
@@ -42,7 +37,7 @@ enum UIActions {
                 let p = u.standardizedFileURL.resolvingSymlinksInPath().path
                 guard !known.contains(p) else { continue }
                 known.insert(p)
-                d.items.insert(DockItem(kind: kind(for: u), url: u), at: insertAt)
+                d.items.insert(DockItem(kind: DockItemKinds.kind(for: u), url: u), at: insertAt)
                 insertAt += 1
                 added += 1
             }
@@ -110,7 +105,7 @@ enum UIActions {
 
     /// Brings Rıhtım forward (it is an accessory app) unless a quiet test run asked not to.
     static func activate() {
-        if ProcessInfo.processInfo.environment["RIHTIM_QUIET"] == "1" { return }
+        if testEnv("RIHTIM_QUIET") == "1" { return }
         NSApp.activate(ignoringOtherApps: true)
     }
 }

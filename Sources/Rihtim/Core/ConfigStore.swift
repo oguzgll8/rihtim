@@ -1,5 +1,15 @@
 import Foundation
 
+/// The RIHTIM_* variables of test runs. A release ignores them: another program could start the app with them
+/// and have it write where only Rıhtım is allowed to.
+func testEnv(_ key: String) -> String? {
+    #if DEV
+    return ProcessInfo.processInfo.environment[key]
+    #else
+    return nil
+    #endif
+}
+
 /// Single source of truth for settings. Mutate with `ConfigStore.shared.update { $0.x = y }`.
 /// Saves to JSON (debounced) and posts `.rihtimSettingsChanged`.
 /// Config dir: $RIHTIM_CONFIG_DIR if set (isolated test runs), else ~/Library/Application Support/Rihtim.
@@ -8,9 +18,11 @@ final class ConfigStore {
 
     private(set) var settings = AppSettings()
     private var saveWork: DispatchWorkItem?
+    /// A second copy of the app quits before loading: it must not write its empty settings over the real ones.
+    private var loaded = false
 
     let directory: URL = {
-        if let custom = ProcessInfo.processInfo.environment["RIHTIM_CONFIG_DIR"], !custom.isEmpty {
+        if let custom = testEnv("RIHTIM_CONFIG_DIR"), !custom.isEmpty {
             return URL(fileURLWithPath: custom, isDirectory: true)
         }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -20,6 +32,7 @@ final class ConfigStore {
     var fileURL: URL { directory.appendingPathComponent("config.json") }
 
     func load() {
+        loaded = true
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         do {
@@ -58,6 +71,7 @@ final class ConfigStore {
 
     func saveNow() {
         saveWork?.cancel()
+        guard loaded else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]

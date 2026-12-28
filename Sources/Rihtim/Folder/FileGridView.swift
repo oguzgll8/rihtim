@@ -1,7 +1,7 @@
 import AppKit
 import Quartz
 
-/// OWNER: Folder agent (C). The icon grid / list used by the folder preview and the shelf.
+/// The icon grid / list used by the folder preview and the shelf.
 /// Lazy (NSCollectionView reuses cells), icons load async, multi-select, drag out, drop in, Quick Look.
 protocol FileGridViewDelegate: AnyObject {
     /// Plain click / Enter. `alternate` = ⌥ held.

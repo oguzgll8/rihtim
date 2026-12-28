@@ -833,12 +833,18 @@ final class DockView: NSView, NSDraggingSource {
         if internalRef == nil, let t = dropIntoCell(at: p) {
             setDropState(gap: nil, target: t)
             switch cells[t].kind {
-            case .item(.folder): return NSEvent.modifierFlags.contains(.option) ? .copy : .move
-            default: return .generic
+            case .item(.folder): return allowed(NSEvent.modifierFlags.contains(.option) ? .copy : .move, sender)
+            default: return allowed(.generic, sender)
             }
         }
         setDropState(gap: insertionCell(at: p), target: nil)
-        return internalRef != nil ? .move : .link
+        return internalRef != nil ? .move : allowed(.link, sender)
+    }
+
+    /// Some apps only let their files be copied; any other answer would refuse the drop.
+    private func allowed(_ op: NSDragOperation, _ sender: NSDraggingInfo) -> NSDragOperation {
+        let mask = sender.draggingSourceOperationMask
+        return !mask.contains(op) && mask.contains(.copy) ? .copy : op
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
@@ -889,7 +895,7 @@ final class DockView: NSView, NSDraggingSource {
         if let internalRef {
             ok = controller?.moveItem(internalRef, toIndex: insertion) ?? false
         } else if let t = target, let item = cells[t].item {
-            ok = controller?.drop(urls, onto: item, copy: NSEvent.modifierFlags.contains(.option)) ?? false
+            ok = controller?.drop(urls, onto: item, copy: allowed(NSEvent.modifierFlags.contains(.option) ? .copy : .move, sender) == .copy) ?? false
         } else if let t = target, let app = cells[t].runningApp?.bundleURL, !urls.isEmpty {
             FileOps.open(urls, withApplicationAt: app)
             ok = true

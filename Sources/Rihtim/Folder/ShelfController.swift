@@ -1,6 +1,6 @@
 import AppKit
 
-/// OWNER: Folder agent (C). Temporary holding area: drop files in, drag them out later.
+/// Temporary holding area: drop files in, drag them out later.
 ///
 /// The shelf holds REFERENCES (`settings.shelfPaths`): adding never moves a file, "Rafı temizle"
 /// only forgets them. Missing files are shown dimmed. Dragging an item out lets the destination

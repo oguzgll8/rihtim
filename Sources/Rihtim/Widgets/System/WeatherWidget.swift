@@ -498,7 +498,9 @@ struct WeatherDetailView: View {
             .padding(.top, 12)
 
             HStack {
-                Text(L("Open-Meteo · ", "Open-Meteo · ") + WidgetFormat.time(r.fetchedAt))
+                Link("Open-Meteo.com", destination: URL(string: "https://open-meteo.com")!)
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
+                Text("· " + WidgetFormat.time(r.fetchedAt))
                     .font(.system(size: 10)).foregroundStyle(.tertiary)
                 Spacer()
                 if FileManager.default.fileExists(atPath: "/System/Applications/Weather.app") {

@@ -1,6 +1,6 @@
 import AppKit
 
-/// OWNER: Dock agent (B). Creates one controller per enabled DockDef, rebuilds on
+/// Creates one controller per enabled DockDef, rebuilds on
 /// `.rihtimSettingsChanged`, handles screens / sleep / fullscreen, global hot keys.
 final class DockManager {
     static let shared = DockManager()
@@ -74,6 +74,7 @@ final class DockManager {
             } else {
                 let c = DockController(def: def, settings: s)
                 controllers[def.id] = c
+                c.updateFullscreen()
             }
         }
         DockHotKeys.shared.apply(toggle: s.toggleHotKey, search: s.searchHotKey, profile: s.profileHotKey)

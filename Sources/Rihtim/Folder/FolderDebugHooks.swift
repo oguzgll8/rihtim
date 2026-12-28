@@ -1,7 +1,7 @@
 #if DEV
 import AppKit
 
-/// OWNER: Folder agent (C). Test hooks, active ONLY for isolated runs (RIHTIM_CONFIG_DIR set).
+/// Test hooks, active ONLY for isolated runs (RIHTIM_CONFIG_DIR set).
 ///
 /// Post `com.rihtim.debug.C.<pid>` (DistributedNotificationCenter; the pid keeps parallel test
 /// instances apart) with userInfo

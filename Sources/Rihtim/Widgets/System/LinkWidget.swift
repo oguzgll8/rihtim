@@ -213,7 +213,18 @@ final class FaviconStore {
 
     private struct Candidate { let url: URL; let size: Int; let touch: Bool }
 
-    private func fetchBest(for page: URL, _ done: @escaping ((Data, NSImageRep)?) -> Void) {
+    /// Scheme, host and port only.
+    private static func root(of u: URL) -> URL? {
+        var c = URLComponents()
+        c.scheme = u.scheme ?? "https"
+        c.host = u.host
+        c.port = u.port
+        return c.url
+    }
+
+    /// Asks for the site's front page, never the full address: that may be a one-time or private link.
+    private func fetchBest(for link: URL, _ done: @escaping ((Data, NSImageRep)?) -> Void) {
+        guard let page = Self.root(of: link) else { done(nil); return }
         var req = URLRequest(url: page)
         req.setValue("text/html", forHTTPHeaderField: "Accept")
         CappedFetch.start(req, in: session, limit: 600_000) { [weak self] data, resp, _ in
@@ -223,10 +234,7 @@ final class FaviconStore {
             if let data, let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) {
                 cands = FaviconStore.parse(html: html, base: base)
             }
-            var root = URLComponents()
-            root.scheme = base.scheme ?? "https"
-            root.host = base.host
-            if let r = root.url {
+            if let r = Self.root(of: base) {
                 cands.append(Candidate(url: r.appendingPathComponent("apple-touch-icon.png"), size: 180, touch: true))
                 cands.append(Candidate(url: r.appendingPathComponent("favicon.ico"), size: 32, touch: false))
             }

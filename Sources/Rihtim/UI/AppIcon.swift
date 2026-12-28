@@ -1,6 +1,6 @@
 import AppKit
 
-/// OWNER: UI agent (D). 1024×1024 app icon drawn in code (build.sh calls --render-icon).
+/// 1024×1024 app icon drawn in code (build.sh calls --render-icon).
 ///
 /// Motif: a calm blue-teal harbour at dusk with a frosted glass dock bar standing at the
 /// left edge like a quay ("rıhtım"), holding three macOS-style blue folders.

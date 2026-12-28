@@ -411,7 +411,8 @@ struct DockItemRow: View, Equatable {
                              apps: (item.children ?? []).compactMap(\.url)) { name, apps in
                 let n = name.trimmingCharacters(in: .whitespaces)
                 let title = n.isEmpty ? L("Grup", "Group") : n
-                let children = apps.map { DockItem(kind: .app, url: $0) }
+                let old = item.children ?? []
+                let children = apps.map { u in old.first { $0.url == u } ?? DockItem(kind: .app, url: u) }
                 ConfigStore.shared.updateDock(dockID) { d in
                     guard let i = d.items.firstIndex(where: { $0.id == item.id }) else { return }
                     d.items[i].customName = title
@@ -421,7 +422,7 @@ struct DockItemRow: View, Equatable {
         }
         .onAppear {
             // Visual checks: RIHTIM_UI_OPEN=widget-options / group-editor opens the first matching editor.
-            guard UIActions.isDryRun, let want = ProcessInfo.processInfo.environment["RIHTIM_UI_OPEN"] else { return }
+            guard UIActions.isDryRun, let want = testEnv("RIHTIM_UI_OPEN") else { return }
             let first = ConfigStore.shared.settings.docks.first { $0.id == dockID }?.items.first { want == "group-editor" ? $0.kind == .group : $0.widget?.type == .link }
             guard first?.id == item.id else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {

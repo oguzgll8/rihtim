@@ -1,6 +1,6 @@
 import AppKit
 
-/// OWNER: UI agent (D). Menu bar icon + menu.
+/// Menu bar icon + menu.
 /// Also keeps `NSApp.appearance` in sync with `settings.appearance`, so every Rıhtım
 /// window (docks, grids, settings) follows the Sistem / Açık / Koyu choice.
 final class StatusMenu: NSObject, NSMenuDelegate {

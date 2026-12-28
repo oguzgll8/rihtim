@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// OWNER: System-widgets agent. clock, date, battery, cpu, memory, timer, link, weather, calendar.
+/// Clock, date, battery, cpu, memory, timer, link, weather, calendar.
 enum SystemWidgets {
     static func make(_ item: DockItem) -> DockWidget? {
         guard let spec = item.widget else { return nil }

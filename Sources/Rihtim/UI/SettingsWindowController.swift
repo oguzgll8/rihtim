@@ -48,7 +48,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// OWNER: UI agent (D). Native settings window: a sidebar with search (like System Settings) next to
+/// Native settings window: a sidebar with search (like System Settings) next to
 /// SwiftUI forms. Every change goes straight to ConfigStore, so it applies live.
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowController()
@@ -65,14 +65,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func show(tab: SettingsTab?, selectDock: UUID? = nil) {
         if window == nil { build() }
         guard let window else { return }
-        let envTab = ProcessInfo.processInfo.environment["RIHTIM_SETTINGS_TAB"].flatMap(SettingsTab.init(rawValue:))
+        let envTab = testEnv("RIHTIM_SETTINGS_TAB").flatMap(SettingsTab.init(rawValue:))
         if let t = tab ?? (window.isVisible ? nil : envTab) { model.open(t) }
         if let selectDock { model.selectedDockID = selectDock }
         model.refreshLaunchState()
         #if DEV
         UISelfTest.applyScrollRequest(window)
         #endif
-        if ProcessInfo.processInfo.environment["RIHTIM_QUIET"] == "1" {
+        if testEnv("RIHTIM_QUIET") == "1" {
             window.orderFrontRegardless()
         } else {
             // Show in the Dock / ⌘-Tab while settings are open; back to accessory on close.
@@ -127,7 +127,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         model.flush()
         ConfigStore.shared.saveNow()
-        if ProcessInfo.processInfo.environment["RIHTIM_QUIET"] != "1" {
+        if testEnv("RIHTIM_QUIET") != "1" {
             DispatchQueue.main.async { NSApp.setActivationPolicy(.accessory) }
         }
     }

@@ -1,7 +1,7 @@
 import AppKit
 import Quartz
 
-/// OWNER: Folder agent (C). Shared window plumbing for the folder grid, shelf and search panels.
+/// Shared window plumbing for the folder grid, shelf and search panels.
 ///
 /// The panels are non-activating: opening one never activates Rıhtım or steals the keyboard from
 /// the app you are working in. The panel only becomes key when you click into it (search field,

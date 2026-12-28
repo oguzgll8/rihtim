@@ -42,7 +42,7 @@ final class DockHotKeys {
         register(id: 2, search) { SearchController.shared.show() }
         register(id: 3, profile) {
             guard ConfigStore.shared.settings.profiles.count > 1 else { return }
-            ConfigStore.shared.update { $0.switchToNextProfile() }
+            ProfileActions.next()
         }
     }
 

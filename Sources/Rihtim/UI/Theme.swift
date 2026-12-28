@@ -1,6 +1,6 @@
 import AppKit
 
-/// OWNER: UI agent (D). Every visual constant lives here so dock, grid and settings match.
+/// Every visual constant lives here so dock, grid and settings match.
 ///
 /// Backgrounds returned by `makeDockBackground()` / `makePanelBackground()` are
 /// `ThemeBackgroundView`s: they follow `settings.background` and `settings.appearance`

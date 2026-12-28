@@ -1,7 +1,7 @@
 #if DEV
 import AppKit
 
-/// OWNER: System-widgets agent (music agent may add its widget). `--widget-gallery` (isolated runs):
+/// `--widget-gallery` (isolated runs):
 /// a window showing every widget type at several sizes, light and dark, for screenshots, plus two
 /// windows with each widget's detail panel (light / dark). Never requests any permission.
 /// Prints `GALLERY_WINDOW <name> <windowNumber>` lines so scripts can `screencapture -l` them.

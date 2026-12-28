@@ -1,6 +1,6 @@
 import AppKit
 
-/// A live widget shown in a dock cell (kind == .widget). OWNER of this contract: integrator.
+/// A live widget shown in a dock cell (kind == .widget).
 /// Dock agent hosts `view` in the cell's icon square; widget agents implement concrete widgets.
 protocol DockWidget: AnyObject {
     /// Square content drawn in the cell's icon area. The cell sets its frame (icon size × icon size)

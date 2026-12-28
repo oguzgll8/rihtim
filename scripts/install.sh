@@ -5,14 +5,18 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/build.noindex/Rihtim.app"
 DEST_DIR="$HOME/Applications"
 DEST="$DEST_DIR/Rihtim.app"
-if [[ ! -d "$SRC" || "${1:-}" == "--build" ]]; then "$ROOT/scripts/build.sh"; fi
+# Always a fresh release build: an old one left behind must never be installed.
+DEV= OUT= "$ROOT/scripts/build.sh"
 if pgrep -x Rihtim >/dev/null 2>&1; then
     osascript -e 'tell application id "com.rihtim.app" to quit' >/dev/null 2>&1 || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x Rihtim >/dev/null 2>&1 || break; sleep 0.5; done
-    pkill -x Rihtim 2>/dev/null || true
+    if pgrep -x Rihtim >/dev/null 2>&1; then echo "✗ Rıhtım kapanmadı; elle kapatıp yeniden dene." >&2; exit 1; fi
 fi
 mkdir -p "$DEST_DIR"
+# The old copy goes only once the new one is complete.
+rm -rf "$DEST.new"
+ditto "$SRC" "$DEST.new"
 rm -rf "$DEST"
-cp -R "$SRC" "$DEST"
+mv "$DEST.new" "$DEST"
 echo "✓ Kuruldu: $DEST"
 open "$DEST"

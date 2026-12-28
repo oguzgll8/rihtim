@@ -1,6 +1,6 @@
 import AppKit
 
-/// OWNER: Folder agent (C). Moving/copying dropped files, opening items, Trash.
+/// Moving/copying dropped files, opening items, Trash.
 ///
 /// Rules (Finder-like):
 /// - same volume → move, other volume → copy; `copy: true` (⌥) always copies;

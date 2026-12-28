@@ -1,7 +1,7 @@
 import AppKit
 import UniformTypeIdentifiers
 
-/// OWNER: Folder agent (C). One row/cell in the folder grid, shelf or search results.
+/// One row/cell in the folder grid, shelf or search results.
 struct FileEntry: Hashable {
     let url: URL
     let name: String

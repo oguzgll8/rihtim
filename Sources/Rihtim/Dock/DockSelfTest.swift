@@ -179,6 +179,29 @@ enum DockSelfTest {
         check("link to a ~/Rıhtım file stays put", !DesktopTidy.isStored(link) && DesktopTidy.putBack(link) == nil && FileOps.exists(link))
         try? FileManager.default.removeItem(at: link)
 
+        // Renamed in the Finder, then taken off the dock: undo still finds it.
+        let renamed = DesktopTidy.storeURL.appendingPathComponent("yeni ad.txt")
+        try? FileManager.default.moveItem(at: store, to: renamed)
+        ConfigStore.shared.updateDock(left.id) { $0.items.remove(at: 4) }
+        DockUndo.shared.recordRemoval(item: left.items[4], dockID: left.id, index: 4)
+        wait(0.6)
+        check("undo offered for a renamed ~/Rıhtım file", DockUndo.shared.menuTitle != nil)
+        DockUndo.shared.undo()
+        check("  and it works", docks[0].items.map(\.id) == ids)
+        try? FileManager.default.moveItem(at: renamed, to: store)
+        wait(0.6)
+
+        // On the shelf, then moved off the Desktop by Rıhtım: the shelf follows.
+        let shelved = DesktopImport.desktopURL.appendingPathComponent("raf.txt")
+        try? Data("r".utf8).write(to: shelved)
+        ConfigStore.shared.update { $0.shelfPaths = [shelved.standardizedFileURL.path] }
+        let moved = DesktopTidy.adopt([shelved])[0]
+        check("shelf follows a file into ~/Rıhtım", ConfigStore.shared.settings.shelfPaths == [moved.standardizedFileURL.path] && FileOps.exists(moved))
+        let back = DesktopTidy.putBack(moved)
+        check("  and back", back != nil && ConfigStore.shared.settings.shelfPaths == [back!.standardizedFileURL.path])
+        ConfigStore.shared.update { $0.shelfPaths = [] }
+        check("adding to a dock that is gone moves nothing", UIActions.add([back!], to: UUID()) == 0 && FileOps.exists(back!))
+
         // File moved away by Finder → item goes, no undo.
         let desk = DesktopImport.desktopURL.appendingPathComponent("dosya.txt")
         c.view.startDrag(cellIndex: index(.file))

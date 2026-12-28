@@ -1,6 +1,6 @@
 import AppKit
 
-/// OWNER: Folder agent (C). The grid popover showing a folder's contents next to the dock.
+/// The grid popover showing a folder's contents next to the dock.
 ///
 /// Opens on the inner side of the dock edge, never takes the keyboard until you click into it,
 /// navigates into subfolders (back button + breadcrumb), filters as you type, grid/list, sort,

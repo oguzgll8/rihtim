@@ -207,6 +207,9 @@ struct AboutSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
+                Link(L("Hava verisi: Open-Meteo.com (CC BY 4.0)", "Weather data: Open-Meteo.com (CC BY 4.0)"),
+                     destination: URL(string: "https://open-meteo.com")!)
+                    .font(.caption)
             }
             .padding(.top, 16)
         }

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// OWNER: UI agent (D). Small welcome window shown once after the first run.
+/// Small welcome window shown once after the first run.
 enum Onboarding {
     private static var window: NSWindow?
 
@@ -18,7 +18,7 @@ enum Onboarding {
         w.title = L("Rıhtım'a hoş geldin", "Welcome to Rıhtım")
         w.center()
         window = w
-        if ProcessInfo.processInfo.environment["RIHTIM_QUIET"] == "1" {
+        if testEnv("RIHTIM_QUIET") == "1" {
             w.orderFrontRegardless()
         } else {
             w.makeKeyAndOrderFront(nil)

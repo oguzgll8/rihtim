@@ -61,7 +61,7 @@ final class DockUndo {
         guard let list = s.siblings(of: p), s.place(of: p.item.id) == nil else { return false }
         if p.item.kind == .shelf, list.contains(where: { $0.kind == .shelf }) { return false }
         if !p.item.path.isEmpty, DesktopTidy.isStorePath(p.item.path) {
-            return FileManager.default.fileExists(atPath: p.item.path)
+            return p.item.exists && DesktopTidy.isStored(p.item.url)   // also after a rename in the Finder
         }
         return true
     }

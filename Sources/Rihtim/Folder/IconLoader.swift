@@ -2,7 +2,7 @@ import AppKit
 import QuickLookThumbnailing
 import UniformTypeIdentifiers
 
-/// OWNER: Folder agent (C). Real Finder icons and Quick Look thumbnails, loaded off the main thread and cached.
+/// Real Finder icons and Quick Look thumbnails, loaded off the main thread and cached.
 final class IconLoader {
     static let shared = IconLoader()
 

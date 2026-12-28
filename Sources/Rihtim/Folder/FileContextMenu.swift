@@ -1,6 +1,6 @@
 import AppKit
 
-/// OWNER: Folder agent (C). Right-click menu shared by the folder grid, shelf and search.
+/// Right-click menu shared by the folder grid, shelf and search.
 protocol FileContextMenuTarget: AnyObject {
     func contextOpen(_ entries: [FileEntry])
     func contextQuickLook(_ entries: [FileEntry])

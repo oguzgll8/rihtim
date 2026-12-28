@@ -10,8 +10,7 @@ enum DesktopTidy {
 
     /// Test override, honoured only in isolated runs (RIHTIM_CONFIG_DIR set).
     static func testDir(_ key: String) -> URL? {
-        let env = ProcessInfo.processInfo.environment
-        guard env["RIHTIM_CONFIG_DIR"] != nil, let p = env[key], !p.isEmpty else { return nil }
+        guard testEnv("RIHTIM_CONFIG_DIR") != nil, let p = testEnv(key), !p.isEmpty else { return nil }
         return URL(fileURLWithPath: p, isDirectory: true)
     }
 
@@ -52,8 +51,9 @@ enum DesktopTidy {
             do {
                 try fm.createDirectory(at: storeURL, withIntermediateDirectories: true)
                 let dest = FileOps.uniqueDestination(for: u, in: storeURL)
+                let from = u.standardizedFileURL.path   // before the move: the result depends on the file being there
                 try fm.moveItem(at: u, to: dest)
-                ItemResolver.expire()
+                moved(from, to: dest)
                 return dest
             } catch {
                 NSLog("Rıhtım: could not move \(u.path) off the Desktop: \(error)")
@@ -62,14 +62,22 @@ enum DesktopTidy {
         }
     }
 
+    /// The shelf keeps paths only, so it has to hear about our own moves.
+    private static func moved(_ from: String, to new: URL) {
+        ItemResolver.expire()
+        guard ConfigStore.shared.settings.shelfPaths.contains(from) else { return }
+        ConfigStore.shared.update { s in s.shelfPaths = s.shelfPaths.map { $0 == from ? new.standardizedFileURL.path : $0 } }
+    }
+
     /// Moves a stored item back to the Desktop. Returns the new URL, or nil on failure.
     @discardableResult
     static func putBack(_ u: URL) -> URL? {
         guard isStored(u), FileManager.default.fileExists(atPath: u.path) else { return nil }
         let dest = FileOps.uniqueDestination(for: u, in: DesktopImport.desktopURL)
+        let from = u.standardizedFileURL.path
         do {
             try FileManager.default.moveItem(at: u, to: dest)
-            ItemResolver.expire()
+            moved(from, to: dest)
             return dest
         } catch {
             NSLog("Rıhtım: could not move \(u.path) back to the Desktop: \(error)")
@@ -111,15 +119,6 @@ enum EdgePreset: String, CaseIterable {
         case .right: return L("Sağ", "Right")
         case .both: return L("Sol ve sağ", "Left and right")
         }
-    }
-
-    static var current: EdgePreset? {
-        let on = ConfigStore.shared.settings.docks.filter { $0.enabled }.map(\.edge)
-        let l = on.contains(.left), r = on.contains(.right)
-        if l && r { return .both }
-        if l { return .left }
-        if r { return .right }
-        return nil
     }
 
     /// Enables the left/right docks for the preset. A missing side gets a new empty dock;

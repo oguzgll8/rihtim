@@ -5,7 +5,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // One copy at a time (ignored for isolated test runs with RIHTIM_CONFIG_DIR).
-        if ProcessInfo.processInfo.environment["RIHTIM_CONFIG_DIR"] == nil,
+        if testEnv("RIHTIM_CONFIG_DIR") == nil,
            let me = Bundle.main.bundleIdentifier,
            NSRunningApplication.runningApplications(withBundleIdentifier: me).count > 1 {
             NSApp.terminate(nil)

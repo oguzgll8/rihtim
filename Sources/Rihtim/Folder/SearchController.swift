@@ -1,7 +1,7 @@
 import AppKit
 import Quartz
 
-/// OWNER: Folder agent (C). ⌥⌘F: type to find files in every dock folder.
+/// ⌥⌘F: type to find files in every dock folder.
 ///
 /// Spotlight-like panel near the top-center of the main screen. Searches file and folder names
 /// (recursively) inside every `.folder` item of every dock with NSMetadataQuery (Spotlight index),

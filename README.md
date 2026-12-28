@@ -5,7 +5,7 @@ Mac için ücretsiz, açık kaynak ek dock. Masaüstündeki klasörlerini ekran�
 *Free, open-source extra dock for macOS. Keeps your folders, files and apps on any screen edge with real macOS icons.*
 
 ## Neler var
-- **Masaüstünü temizle:** masaüstündeki klasör ve dosyaları dock'a sürükle; masaüstünden kalkıp ev klasöründeki **Rıhtım** klasörüne taşınır. Dock'ta sağ tık → **Masaüstüne geri koy** ile geri gelir; ya da simgeyi dock'tan masaüstüne sürükleyip bırak, dosya masaüstüne döner ve dock'tan kalkar. Sağ tıktaki **Dock'tan kaldır (Rıhtım klasöründe kalsın)** ise yalnız dock'tan kaldırır, dosya Rıhtım klasöründe durur. Taşımayı Ayarlar › Masaüstü'nden kapatabilirsin. Hiçbir şey silinmez.
+- **Masaüstünü temizle:** masaüstündeki klasör ve dosyaları dock'a sürükle; masaüstünden kalkıp ev klasöründeki **Rıhtım** klasörüne taşınır. Dock'ta sağ tık → **Masaüstüne geri koy** ile geri gelir; ya da simgeyi dock'tan masaüstüne sürükleyip bırak, dosya masaüstüne döner ve dock'tan kalkar. Sağ tıktaki **Dock'tan kaldır (Rıhtım klasöründe kalsın)** ise yalnız dock'tan kaldırır, dosya Rıhtım klasöründe durur. Taşımayı Ayarlar › Masaüstü'nden kapatabilirsin. Rıhtım kendiliğinden hiçbir şey silmez; klasör görünümünde **Çöp sepetine taşı** dersen dosya Çöp'e gider, oradan geri alabilirsin.
 - **Masaüstü simgelerini gizle:** Ayarlar › Masaüstü'nden aç; dosyaların masaüstünde kalır, yalnız simgeleri görünmez. Açıp kapatırken Finder kısa bir süre yeniden başlar, açık Finder pencereleri yeniden açılır. Kapatınca simgeler geri gelir.
 - **Yolu kopyala:** dock'taki bir öğeye ya da klasörün içindeki bir dosyaya sağ tıkla, tam yolunu panoya kopyala.
 - **Dock'tan kaldır:** simgeyi dock'tan uzağa sürükleyip bırak; dosyaya dokunulmaz. Yanlış olduysa çıkan **Geri al**'a bas. Rıhtım klasöründe duran bir dosyayı ise masaüstüne sürükleyince oraya taşınır.
@@ -27,6 +27,7 @@ Mac için ücretsiz, açık kaynak ek dock. Masaüstündeki klasörlerini ekran�
 - **Ayarlarda ara (1.2):** ayar penceresinde aradığını yaz, doğrudan yerine git.
 - **Az izin:** ekran kaydı, erişilebilirlik ya da tam disk erişimi gerekmez. Masaüstünden ilk taşımada macOS bir kez Masaüstü erişimini sorar. Boştayken neredeyse hiç işlemci kullanmaz; okunmamış rozetleri açıksa, dock ekrandayken 10 saniyede bir küçük bir kontrol yapar.
 - **Korumalı:** başka bir program Rıhtım'ın içine kod sokup izinlerini kullanamaz (hardened runtime). İzinler yalnız o sürüme bağlıdır; bu yüzden macOS güncellemeden sonra izni yeniden sorabilir.
+- **Gizlilik:** hesap, reklam ve analitik yok. İnternete yalnız iki eklenti çıkar: **Hava durumu** yazdığın şehri ve onun koordinatını [Open-Meteo](https://open-meteo.com)'ya, **Web bağlantısı** simgesini almak için eklediğin sitenin ana sayfasına istek gönderir. İkisi de senin IP adresini görür. Eklemezsen Rıhtım internete hiç bağlanmaz.
 - Türkçe ve İngilizce.
 
 ## Kurulum
@@ -42,6 +43,7 @@ Xcode gerekmez, Command Line Tools yeter (macOS 14+):
 
 ```bash
 scripts/build.sh      # build.noindex/Rihtim.app
+scripts/install.sh    # derler, ~/Applications'a (ev klasörü) kopyalar ve açar
 scripts/package.sh    # dist/Rihtim-<sürüm>.zip
 ```
 
@@ -49,5 +51,7 @@ scripts/package.sh    # dist/Rihtim-<sürüm>.zip
 - [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) (v0.8.0, BSD-3-Clause, © Jonas van den Berg ve katkıda bulunanlar): Müzik eklentisi çalan şarkıyı ve kontrolleri bununla okur. Kaynağı `Vendor/mediaremote-adapter` içinde, lisansı `Vendor/mediaremote-adapter/LICENSE`.
   *Used by the Music widget to read now-playing info and send play/pause/next/previous. Source and license in `Vendor/mediaremote-adapter`.*
 
+- Hava verisi: [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0).
+
 ## Lisans
-MIT
+MIT, ayrıntılar [LICENSE](LICENSE) dosyasında.
