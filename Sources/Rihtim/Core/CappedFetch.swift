@@ -27,6 +27,7 @@ final class CappedFetch: NSObject, URLSessionDataDelegate {
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        done(data, task.response, data.count >= limit ? nil : error)
+        let error = data.count >= limit ? nil : error   // our own cancel is not a failure
+        done(error == nil ? data : nil, task.response, error)
     }
 }
