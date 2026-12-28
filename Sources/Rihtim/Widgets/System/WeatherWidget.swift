@@ -109,12 +109,12 @@ final class WeatherStore {
         var c = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")!
         c.queryItems = [.init(name: "name", value: city), .init(name: "count", value: "1"),
                         .init(name: "language", value: Lang.isTurkish ? "tr" : "en"), .init(name: "format", value: "json")]
-        session.dataTask(with: c.url!) { data, resp, _ in
+        CappedFetch.start(URLRequest(url: c.url!), in: session) { data, resp, _ in
             guard let data, (resp as? HTTPURLResponse)?.statusCode == 200 else { done(nil, false); return }
             struct R: Decodable { struct P: Decodable { let name: String; let latitude: Double; let longitude: Double }; let results: [P]? }
             guard let p = (try? JSONDecoder().decode(R.self, from: data))?.results?.first else { done(nil, true); return }
             done(Place(name: p.name, lat: p.latitude, lon: p.longitude), true)
-        }.resume()
+        }
     }
 
     private func forecast(_ place: Place, force: Bool, _ done: @escaping (WeatherResult) -> Void) {
@@ -135,7 +135,7 @@ final class WeatherStore {
             .init(name: "timezone", value: "auto"),
             .init(name: "forecast_days", value: "2"),
         ]
-        session.dataTask(with: c.url!) { [weak self] data, resp, _ in
+        CappedFetch.start(URLRequest(url: c.url!), in: session) { [weak self] data, resp, _ in
             DispatchQueue.main.async {
                 guard let self else { return }
                 let now = Date()
@@ -149,7 +149,7 @@ final class WeatherStore {
                     done(.offline)
                 }
             }
-        }.resume()
+        }
     }
 
     private struct OM: Decodable {

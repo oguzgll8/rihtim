@@ -26,7 +26,7 @@ Mac için ücretsiz, açık kaynak ek dock. Masaüstündeki klasörlerini ekran�
 - **Görünüm:** cam, düz ya da saydam arka plan, açık/koyu tema, simge boyutu, etiketler, büyütme. Her dock'a ayrı arka plan, renk, opaklık ve köşe yuvarlaklığı verebilirsin (1.2).
 - **Ayarlarda ara (1.2):** ayar penceresinde aradığını yaz, doğrudan yerine git.
 - **Az izin:** ekran kaydı, erişilebilirlik ya da tam disk erişimi gerekmez. Masaüstünden ilk taşımada macOS bir kez Masaüstü erişimini sorar. Boştayken neredeyse hiç işlemci kullanmaz; okunmamış rozetleri açıksa, dock ekrandayken 10 saniyede bir küçük bir kontrol yapar.
-- **Kalıcı izin:** kaynaktan derliyorsan `scripts/make-signing-identity.sh` betiğini bir kez çalıştır; güncellemelerde izinler yeniden sorulmaz.
+- **Korumalı:** başka bir program Rıhtım'ın içine kod sokup izinlerini kullanamaz (hardened runtime). İzinler yalnız o sürüme bağlıdır; bu yüzden macOS güncellemeden sonra izni yeniden sorabilir.
 - Türkçe ve İngilizce.
 
 ## Kurulum

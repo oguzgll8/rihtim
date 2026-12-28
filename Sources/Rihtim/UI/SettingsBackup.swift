@@ -396,20 +396,3 @@ extension AppSettings {
         return s
     }
 }
-
-/// How this copy of the app is signed (About tab hint).
-enum SigningInfo {
-    /// true for ad-hoc (or unsigned) builds: macOS then forgets permissions after every update.
-    static let isAdHoc: Bool = {
-        var code: SecStaticCode?
-        guard SecStaticCodeCreateWithPath(Bundle.main.bundleURL as CFURL, [], &code) == errSecSuccess, let code else { return false }
-        var info: CFDictionary?
-        let status = SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info)
-        if status == errSecCSUnsigned { return true }
-        guard status == errSecSuccess, let dict = info as? [String: Any] else { return false }
-        if let flags = (dict[kSecCodeInfoFlags as String] as? NSNumber)?.uint32Value {
-            return flags & SecCodeSignatureFlags.adhoc.rawValue != 0
-        }
-        return dict[kSecCodeInfoCertificates as String] == nil
-    }()
-}

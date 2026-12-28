@@ -199,29 +199,6 @@ struct AboutSettingsView: View {
             }
             .padding(.top, 8)
 
-            if SigningInfo.isAdHoc || (UIActions.isDryRun && ProcessInfo.processInfo.environment["RIHTIM_UI_SHOW_SIGNING"] == "1") {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "lock.shield")
-                        .font(.system(size: 18))
-                        .foregroundStyle(Color.accentColor)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(L("Her güncellemede izin sorulmasın", "Stop permission prompts after updates"))
-                            .font(.callout.weight(.semibold))
-                        Text(L("Projedeki scripts/make-signing-identity.sh betiğini bir kez çalıştır, sonra Rıhtım'ı yeniden derle.",
-                               "Run scripts/make-signing-identity.sh from the project once, then build Rıhtım again."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(12)
-                .frame(maxWidth: 440)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
-                .padding(.top, 10)
-            }
-
             VStack(spacing: 2) {
                 Text(L("Teşekkürler", "Thanks"))
                     .font(.caption.weight(.semibold))

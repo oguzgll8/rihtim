@@ -184,7 +184,6 @@ enum UISelfTest {
         let subTitles = widgetSub?.items.map(\.title).filter { !$0.isEmpty } ?? []
         log("eklenti ekle: " + subTitles.joined(separator: " | "))
         check("widget submenu complete", subTitles.count >= WidgetRegistry.catalog.count + 3)
-        log("signing ad-hoc: \(SigningInfo.isAdHoc)")
 
         ConfigStore.shared.saveNow()
         log(failures == 0 ? "ALL PASS" : "\(failures) FAILED")

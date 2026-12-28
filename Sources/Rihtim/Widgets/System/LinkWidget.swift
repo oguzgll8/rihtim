@@ -216,11 +216,11 @@ final class FaviconStore {
     private func fetchBest(for page: URL, _ done: @escaping ((Data, NSImageRep)?) -> Void) {
         var req = URLRequest(url: page)
         req.setValue("text/html", forHTTPHeaderField: "Accept")
-        session.dataTask(with: req) { [weak self] data, resp, _ in
+        CappedFetch.start(req, in: session, limit: 600_000) { [weak self] data, resp, _ in
             guard let self else { return }
             let base = resp?.url ?? page
             var cands: [Candidate] = []
-            if let data, let html = String(data: data.prefix(600_000), encoding: .utf8) ?? String(data: data.prefix(600_000), encoding: .isoLatin1) {
+            if let data, let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) {
                 cands = FaviconStore.parse(html: html, base: base)
             }
             var root = URLComponents()
@@ -234,21 +234,21 @@ final class FaviconStore {
             cands.sort { $0.size != $1.size ? $0.size > $1.size : ($0.touch && !$1.touch) }
             var seen = Set<URL>()
             self.tryNext(cands.filter { seen.insert($0.url).inserted }, done)
-        }.resume()
+        }
     }
 
     private func tryNext(_ list: [Candidate], _ done: @escaping ((Data, NSImageRep)?) -> Void) {
         guard let c = list.first else { done(nil); return }
-        session.dataTask(with: c.url) { [weak self] data, resp, _ in
+        CappedFetch.start(URLRequest(url: c.url), in: session, limit: 5_000_000) { [weak self] data, resp, _ in
             let ok = (resp as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
             if ok, let data, data.count > 60, let img = NSImage(data: data),
                let rep = img.representations.max(by: { max($0.pixelsWide, $0.pixelsHigh) < max($1.pixelsWide, $1.pixelsHigh) }),
-               max(rep.pixelsWide, rep.pixelsHigh) >= 16 {
+               (16...4096).contains(max(rep.pixelsWide, rep.pixelsHigh)) {
                 done((data, rep))
             } else {
                 self?.tryNext(Array(list.dropFirst()), done)
             }
-        }.resume()
+        }
     }
 
     private static func parse(html: String, base: URL) -> [Candidate] {

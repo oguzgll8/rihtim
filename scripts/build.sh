@@ -136,9 +136,7 @@ FWPLIST
     cp "$ADAPTER_SRC/bin/mediaremote-adapter.pl" "$APP/Contents/Resources/mediaremote-adapter.pl"
     cp "$ADAPTER_SRC/LICENSE" "$APP/Contents/Resources/mediaremote-adapter-LICENSE.txt"
     # Inner code first; the app signature below then seals it.
-    ADAPTER_SIGN="-"
-    if security find-identity -v -p codesigning 2>/dev/null | grep -q "\"${SIGN_ID:-Rihtim Imza}\""; then ADAPTER_SIGN="${SIGN_ID:-Rihtim Imza}"; fi
-    codesign --force -s "$ADAPTER_SIGN" "$FW"
+    codesign --force --options runtime -s - "$FW"
 else
     echo "▸ mediaremote-adapter yok (Vendor/mediaremote-adapter), atlandı; müzik eklentisi yedek modda çalışır"
 fi
@@ -159,16 +157,20 @@ else
     echo "  (simge henüz yok, atlandı)"
 fi
 
-# A fixed signing identity keeps macOS permissions (Desktop, Calendar…) across updates.
-# Create it once with scripts/make-signing-identity.sh; without it we fall back to ad-hoc.
-SIGN_ID="${SIGN_ID:-Rihtim Imza}"
-if security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$SIGN_ID\""; then
-    echo "▸ İmza ($SIGN_ID)"
-    codesign --force --deep -s "$SIGN_ID" "$APP"
-else
-    echo "▸ İmza (ad-hoc; kalıcı imza için scripts/make-signing-identity.sh)"
-    codesign --force --deep -s - "$APP"
-fi
-codesign --verify --deep "$APP"
+# Ad-hoc on purpose: macOS then ties the permissions (Desktop, Calendar…) to exactly this build. With a
+# fixed identity an older, unprotected copy or anything else signed with that key could use them too.
+# The price: macOS asks again after an update.
+# Hardened runtime: no other program can load code into the app or attach to it and use its permissions.
+# The entitlement is what the Calendar widget needs under it.
+ENT="$(mktemp)"
+trap 'rm -rf "$TMP" "$ENT"' EXIT
+cat > "$ENT" <<ENTITLEMENTS
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>com.apple.security.personal-information.calendars</key><true/></dict></plist>
+ENTITLEMENTS
+echo "▸ İmza (ad-hoc, hardened runtime)"
+codesign --force --options runtime --entitlements "$ENT" -s - "$APP"
+codesign --verify --deep --strict "$APP"
 
 echo "✓ Hazır: $APP"
