@@ -144,7 +144,7 @@ fi
 echo "▸ Simge"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-if "$BIN" --render-icon "$TMP/icon-1024.png" >/dev/null 2>&1 && [[ -f "$TMP/icon-1024.png" ]]; then
+if "$BIN" --render-icon > "$TMP/icon-1024.png" 2>/dev/null && [[ -s "$TMP/icon-1024.png" ]]; then
     ICONSET="$TMP/AppIcon.iconset"
     mkdir -p "$ICONSET"
     for size in 16 32 128 256 512; do

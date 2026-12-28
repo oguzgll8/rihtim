@@ -1,10 +1,10 @@
 import AppKit
 
-// Used by scripts/build.sh (no UI is started) on the bare binary. The finished app ignores it: another program
-// could use it to overwrite a file only Rıhtım may touch.
+// Used by scripts/build.sh (no UI is started) on the bare binary. The PNG goes to stdout, never to a path: started
+// through a link, the finished app looks bare too, and could overwrite a file only Rıhtım may touch.
 let args = CommandLine.arguments
-if Bundle.main.bundleIdentifier == nil, let i = args.firstIndex(of: "--render-icon"), i + 1 < args.count {
-    exit(AppIcon.renderPNG(to: URL(fileURLWithPath: args[i + 1])) ? 0 : 1)
+if Bundle.main.bundleIdentifier == nil, args.contains("--render-icon") {
+    exit(AppIcon.writePNGToStdout() ? 0 : 1)
 }
 
 #if DEV

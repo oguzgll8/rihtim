@@ -7,7 +7,7 @@ import AppKit
 /// Geometry follows the Big Sur+ grid: 824 pt body on a 1024 canvas (100 pt margin),
 /// continuous-corner squircle, soft drop shadow.
 enum AppIcon {
-    static func renderPNG(to url: URL) -> Bool {
+    static func writePNGToStdout() -> Bool {
         let px = 1024
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px,
                                          bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -22,8 +22,7 @@ enum AppIcon {
         NSGraphicsContext.restoreGraphicsState()
         guard let data = rep.representation(using: .png, properties: [:]) else { return false }
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: url)
+            try FileHandle.standardOutput.write(contentsOf: data)
             return true
         } catch {
             return false
