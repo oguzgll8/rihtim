@@ -37,6 +37,8 @@ final class DockController {
     private var revealDelay: Double
     private var hideDelay: Double
     private var globalKey: GlobalKey
+    /// As set by the user; the dock may draw smaller icons to fit (`geometry.metrics`).
+    private var wantedMetrics: DockMetrics
     private var motionFactor: Double
     private var hotKeyAutoHideAfter: Double
     private var stickyWork: DispatchWorkItem?
@@ -75,7 +77,8 @@ final class DockController {
         self.motionFactor = s.motionSpeed.factor
         self.hotKeyAutoHideAfter = s.hotKeyAutoHideAfter
         self.badgesEnabled = s.showBadges
-        view = DockView(metrics: DockController.metrics(def, s))
+        wantedMetrics = DockController.metrics(def, s)
+        view = DockView(metrics: wantedMetrics)
         view.motionFactor = CGFloat(s.motionSpeed.factor)
         trigger = EdgeTriggerWindow(edge: def.edge)
         trigger.controller = self
@@ -129,9 +132,10 @@ final class DockController {
         let keyChanged = newKey != globalKey
         globalKey = newKey
 
-        let orderOnly = old.items != new.items && Set(old.items.map(\.id)) == Set(new.items.map(\.id)) && m == view.metrics
-        if old.items != new.items || m != view.metrics || keyChanged {
-            view.setItems(new.items, metrics: m)
+        let orderOnly = old.items != new.items && Set(old.items.map(\.id)) == Set(new.items.map(\.id)) && m == wantedMetrics
+        if old.items != new.items || m != wantedMetrics || keyChanged {
+            view.setItems(new.items, metrics: m == wantedMetrics ? view.metrics : m)
+            wantedMetrics = m
         }
         view.style = new.style
         view.updateBadges()
@@ -168,7 +172,8 @@ final class DockController {
         let cameBack = screenMissing
         screenMissing = false
         screen = s
-        var g = DockGeometry.compute(metrics: view.metrics, kinds: view.cells.map(\.kind), screen: s, position: CGFloat(def.position))
+        var g = DockGeometry.compute(metrics: wantedMetrics, kinds: view.cells.map(\.kind), screen: s, position: CGFloat(def.position))
+        if g.metrics != view.metrics { view.setItems(def.items, metrics: g.metrics) }
         // Content change while visible: keep a panel that still fits so cells glide instead of jumping.
         if animated, let old = geometry?.panelFrame, old.contains(g.minPanelFrame),
            def.edge.isVertical ? (old.minX == g.panelFrame.minX && old.width == g.panelFrame.width)

@@ -250,6 +250,16 @@ enum DockSelfTest {
         b.view.draggingEnded(i2)
         holdsAreFree("a drag that ended without leaving")
 
+        // A dock that is a little too long shrinks its icons (so they can still grow under the pointer).
+        func fitted(_ n: Int, magnify: Bool = true) -> CGFloat {
+            DockLayoutEngine.fitted(DockMetrics(edge: .right, icon: 52, labels: true, magnify: magnify),
+                                    kinds: [.search] + Array(repeating: .item(.app), count: n), available: 780).icon
+        }
+        check("10 items shrink to fit", fitted(10) < 52 && fitted(10) >= 0.6 * 52, "\(fitted(10))")
+        check("7 items keep their size", fitted(7) == 52)
+        check("30 items scroll at full size", fitted(30) == 52)
+        check("no magnification, no shrinking", fitted(10, magnify: false) == 52)
+
         // Overflow: a drag resting near the end scrolls.
         let many = (0..<40).map { _ in DockItem(widget: WidgetSpec(type: .link)) }
         let old = docks[1].items

@@ -4,7 +4,7 @@ import AppKit
 /// perpendicular to it is "cross". Pure value type, no AppKit state.
 struct DockMetrics: Equatable {
     let edge: DockEdge
-    let icon: CGFloat
+    var icon: CGFloat
     let labels: Bool
     let magnify: Bool
 
@@ -168,6 +168,19 @@ enum DockLayoutEngine {
         return out
     }
 
+    /// Magnification needs the whole row on screen (a scrolling row can't grow), so a dock that is only a
+    /// little too long gets smaller icons, like the macOS Dock. Too long even for that: full size, scrolling.
+    static func fitted(_ wanted: DockMetrics, kinds: [DockCellKind], available: CGFloat) -> DockMetrics {
+        guard wanted.magnify else { return wanted }
+        var m = wanted
+        while m.icon >= max(24, wanted.icon * 0.6) {
+            let L = layout(kinds: kinds, metrics: m, available: 1_000_000, position: 0)
+            if L.bgEnd - L.bgStart + maxGrowth(kinds: kinds, metrics: m, available: 1_000_000) <= available { return m }
+            m.icon -= 1
+        }
+        return wanted
+    }
+
     /// Largest growth magnification can cause (used to size the panel).
     static func maxGrowth(kinds: [DockCellKind], metrics m: DockMetrics, available: CGFloat) -> CGFloat {
         guard m.magnify else { return 0 }
@@ -215,10 +228,11 @@ struct DockGeometry {
     /// `u` (distance from the dock's start end) → along-axis screen coordinate.
     func screenAlong(_ u: CGFloat) -> CGFloat { metrics.vertical ? alongMax - u : alongMin + u }
 
-    static func compute(metrics m: DockMetrics, kinds: [DockCellKind], screen: NSScreen, position: CGFloat) -> DockGeometry {
+    static func compute(metrics wanted: DockMetrics, kinds: [DockCellKind], screen: NSScreen, position: CGFloat) -> DockGeometry {
         let sf = screen.frame
         let vf = screen.visibleFrame
         let margin = DockMetrics.screenMargin
+        let m = DockLayoutEngine.fitted(wanted, kinds: kinds, available: (wanted.vertical ? vf.height : vf.width) - 2 * margin)
         let alongMin = (m.vertical ? vf.minY : vf.minX) + margin
         let alongMax = (m.vertical ? vf.maxY : vf.maxX) - margin
         let available = max(0, alongMax - alongMin)
