@@ -11,7 +11,7 @@ Mac için ücretsiz, açık kaynak ek dock. Masaüstündeki klasörlerini ekran�
 - **Dock'tan kaldır:** simgeyi dock'tan uzağa sürükleyip bırak; dosyaya dokunulmaz. Yanlış olduysa çıkan **Geri al**'a bas. Rıhtım klasöründe duran bir dosyayı ise masaüstüne sürükleyince oraya taşınır.
 - **Klasörün içi:** klasöre tıkla, içi gerçek simgeler ve küçük önizlemelerle açılsın. İçinde ara, alt klasöre gir, boşlukla Hızlı Bakış, sürükle-bırak.
 - **Dosya ara (⌥⌘F):** dock'taki tüm klasörlerde yazdıkça bulur.
-- **Raf:** dosyaları geçici olarak bırak, sonra istediğin yere sürükle.
+- **Raf:** dosyaları geçici olarak bırak, sonra istediğin yere sürükle. Pencere sen kapatana kadar (✕, Esc ya da dock'taki Raf simgesi) öteki pencerelerin üstünde açık kalır; üst kısmından tutup taşıyabilirsin.
 - **Dört kenar aynı anda:** menü çubuğundaki simgeden **Yerleşim** ile Sol, Sağ, Üst, Alt'ı istediğin kadar işaretle. Üst dock menü çubuğunun altında durur, menü tıklamalarını engellemez. Başka ekran ve birden fazla dock da var.
 - **Profiller (1.2):** “İş” ve “Ev” gibi ayrı dock takımları oluştur; menü çubuğundan, Ayarlar › Profiller'den ya da seçtiğin kısayolla aralarında geç.
 - **Klavyeyle kullan (1.2):** dock'u ⌥⌘D ile açınca ok tuşlarıyla gez, harfle ada atla, ↩ ile aç, ⌫ ile kaldır, ⌘Z ile geri al, Esc ile kapat.

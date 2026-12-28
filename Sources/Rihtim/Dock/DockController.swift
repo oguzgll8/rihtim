@@ -801,7 +801,6 @@ final class DockController {
             if fp.isOpen && fp.currentItemID == item.id {
                 fp.close()
             } else {
-                if ShelfController.shared.isOpen { ShelfController.shared.close() }
                 DockManager.shared.dockFolderID = item.id
                 fp.show(item: item, anchor: panelAnchor(cell), edge: def.edge, screen: s)
             }
@@ -844,7 +843,6 @@ final class DockController {
 
     private func closePanels(except keep: PanelKind?) {
         if FolderPreviewController.shared.isOpen { FolderPreviewController.shared.close() }
-        if ShelfController.shared.isOpen { ShelfController.shared.close() }
         if keep != .group, GroupPanelController.shared.isOpen { GroupPanelController.shared.close() }
     }
 

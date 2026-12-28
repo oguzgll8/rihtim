@@ -40,7 +40,6 @@ final class GroupPanelController {
     func show(item: DockItem, anchor: NSRect, edge: DockEdge, screen: NSScreen) {
         monitor.bump()
         if FolderPreviewController.shared.isOpen { FolderPreviewController.shared.close() }
-        if ShelfController.shared.isOpen { ShelfController.shared.close() }
         let wasOpen = isOpen
         itemID = item.id
         place = (anchor, edge, screen)

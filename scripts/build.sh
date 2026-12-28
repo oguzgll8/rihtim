@@ -12,8 +12,8 @@ cd "$ROOT"
 PINNED_SDK="/Library/Developer/CommandLineTools/SDKs/MacOSX15.5.sdk"
 if [[ -z "${SDKROOT:-}" && -d "$PINNED_SDK" ]]; then export SDKROOT="$PINNED_SDK"; fi
 
-VERSION="1.2"
-BUILD_NUMBER="10"
+VERSION="1.2.1"
+BUILD_NUMBER="11"
 FLAGS=(-O)
 DEFAULT_OUT="build.noindex"   # .noindex: Spotlight/Launchpad skip dev builds
 if [[ "${DEV:-}" == 1 ]]; then FLAGS+=(-D DEV); DEFAULT_OUT="build-dev.noindex"; fi

@@ -11,7 +11,7 @@ enum DockSelfTest {
         guard DesktopTidy.testDir("RIHTIM_TEST_STORE") != nil, DesktopTidy.testDir("RIHTIM_TEST_DESKTOP") != nil else { return }
         // A timer, not a dispatch block: the test waits in nested run loops, which must still drain the main queue.
         let t = Timer(timeInterval: 0.6, repeats: false) { _ in
-            rules(); keys(); model(); live(); drops(); profiles()
+            rules(); keys(); model(); live(); shelf(); drops(); profiles()
             if ProcessInfo.processInfo.environment["RIHTIM_DOCK_SELFTEST"] == "keys" { keyboard() }
             print("DOCKTEST done, failures: \(failures)")
             fflush(stdout)
@@ -232,6 +232,51 @@ enum DockSelfTest {
         f.pb.setString(id.uuidString, forType: .rihtimDockItem)
         f.point = c.panel.convertPoint(fromScreen: screen)
         return f
+    }
+
+    /// The shelf window stays until the user closes it, and doesn't keep the dock out.
+    private static func shelf() {
+        let shelf = ShelfController.shared, c = dock(0)
+        let files = (0..<4).map { DesktopImport.desktopURL.appendingPathComponent("raf\($0).txt") }
+        files.forEach { try? Data("r".utf8).write(to: $0) }
+        c.reveal(animated: false)
+        let screen = c.panel.screen ?? NSScreen.screens[0]
+        shelf.show(anchor: c.panel.frame, edge: c.def.edge, screen: screen)
+        shelf.add(Array(files.prefix(2)))
+        wait(0.4)
+        guard let w = NSApp.windows.first(where: { $0.windowNumber == shelf.panelWindowNumber }) else { return check("shelf window", false) }
+        shot(w, "raf")
+        check("shelf open, dock may hide", shelf.isOpen && !DockManager.shared.isHeldGlobally)
+        FolderPreviewController.shared.show(item: DockItem(kind: .folder, url: DesktopImport.desktopURL), anchor: c.panel.frame, edge: c.def.edge, screen: screen)
+        wait(0.6)
+        check("shelf stays when a folder opens", shelf.isOpen)
+        FolderPreviewController.shared.close()
+        NSApp.deactivate()
+        wait(0.6)
+        check("shelf stays when the app is not active", shelf.isOpen && w.isVisible)
+        func find<T: NSView>(_ v: NSView, _ ok: (T) -> Bool) -> T? {
+            if let t = v as? T, ok(t) { return t }
+            for s in v.subviews { if let f: T = find(s, ok) { return f } }
+            return nil
+        }
+        w.setFrameOrigin(NSPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.midY))
+        shelf.markMovedForTest()
+        let before = w.frame
+        shelf.add(files)
+        wait(0.2)
+        check("moved shelf stays where it is", abs(w.frame.minX - before.minX) < 1 && abs(w.frame.maxY - before.maxY) < 1, "\(before) \(w.frame)")
+        let x: NSButton? = find(w.contentView!) { $0.accessibilityLabel() == L("Rafı kapat", "Close Shelf") }
+        x?.performClick(nil)
+        wait(0.4)
+        check("✕ closes the shelf", x != nil && !shelf.isOpen && !w.isVisible)
+        shelf.show(anchor: c.panel.frame, edge: c.def.edge, screen: screen)
+        wait(0.3)
+        check("opens next to the dock again", w.frame.minX != before.minX)
+        w.cancelOperation(nil)
+        wait(0.3)
+        check("Esc closes the shelf", !shelf.isOpen)
+        shelf.clearAll()
+        files.forEach { try? FileManager.default.removeItem(at: $0) }
     }
 
     private static func drops() {

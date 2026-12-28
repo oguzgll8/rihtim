@@ -5,18 +5,22 @@ import AppKit
 /// The shelf holds REFERENCES (`settings.shelfPaths`): adding never moves a file, "Rafı temizle"
 /// only forgets them. Missing files are shown dimmed. Dragging an item out lets the destination
 /// decide move/copy; if the file was moved away, its reference is dropped. Never steals focus.
+///
+/// The window stays open over other apps until the user closes it (✕, Esc, or the dock icon again), so files
+/// can be collected from several places. The dock hides as usual meanwhile; drag the header to move it.
 final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
     static let shared = ShelfController()
 
     private let panel = RihtimPanel()
     private let grid = FileGridView()
-    private let monitor = OutsideClickMonitor()
     private let titleLabel = NSTextField(labelWithString: "")
     private let countLabel = NSTextField(labelWithString: "")
     private let clearButton = NSButton()
     private let shareButton = NSButton()
     private let trayIcon = NSImageView()
-    private var holding = false
+    private let closeButton = NSButton()
+    /// The user put the window somewhere: it no longer follows the dock icon.
+    private var moved = false
     private var shown = false
     private var anchor = NSRect.zero
     private var edge: DockEdge = .left
@@ -36,41 +40,39 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
     }
 
     func show(anchor: NSRect, edge: DockEdge, screen: NSScreen) {
-        monitor.bump()
         if FolderPreviewController.shared.isOpen { FolderPreviewController.shared.close() }
         self.anchor = anchor
         self.edge = edge
         self.screen = screen
         let wasOpen = isOpen
         shown = true
+        moved = false
         refreshTexts()
         reload()
         layoutPanel()
         if !wasOpen {
             panel.animateIn(from: edge)
-            monitor.start(owns: { [weak self] w in w === self?.panel }, onOutside: { [weak self] in self?.close() })
             settingsObserver = NotificationCenter.default.addObserver(forName: .rihtimSettingsChanged, object: nil, queue: .main) { [weak self] _ in
                 guard let self, self.isOpen else { return }
+                self.panel.appearance = Theme.appearance
+                self.refreshTexts()
                 let paths = ConfigStore.shared.settings.shelfPaths
                 if paths != self.grid.entries.map(\.url.path) { self.reload() }
             }
         }
         panel.makeFirstResponder(grid.collectionView)
-        setHold(true)
     }
 
     /// Opened from a dock with the keyboard: the grid takes the keys.
     func takeKeyboard() { panel.makeKey() }
 
-    func close() {
+    @objc func close() {
         guard shown else { return }
         shown = false
-        monitor.stop()
         QuickLookController.shared.close()
         if let o = settingsObserver { NotificationCenter.default.removeObserver(o) }
         settingsObserver = nil
         panel.animateOut {}
-        setHold(false)
     }
 
     /// Files dropped on the shelf's dock icon (or into the shelf panel). Duplicates are ignored.
@@ -102,6 +104,7 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
 
     #if DEV
     var panelWindowNumber: Int { panel.windowNumber }
+    func markMovedForTest() { moved = true }
     #endif
 
     // MARK: - UI
@@ -133,13 +136,19 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
     }
 
     private func layoutPanel() {
-        guard let screen else { return }
+        guard let screen = (moved ? panel.screen : nil) ?? screen else { return }
         let n = grid.entries.count
         let cols = min(6, max(3, n))
         let rows = max(1, Int(ceil(Double(max(n, 1)) / Double(cols))))
         let w = max(CGFloat(cols) * FileGridView.gridItemSize.width + FileGridView.inset * 2, 340)
         let contentH = n == 0 ? 140 : CGFloat(rows) * (FileGridView.gridItemSize.height + 2) + FileGridView.inset * 2
         let h = min(screen.visibleFrame.height - 40, 560, 46 + 1 + contentH)
+        if moved {
+            let vf = screen.visibleFrame, f = panel.frame
+            panel.setFrame(NSRect(x: max(vf.minX, min(f.minX, vf.maxX - w)), y: max(vf.minY, min(f.maxY, vf.maxY) - h),
+                                  width: w, height: h), display: true)
+            return
+        }
         let top: CGFloat? = (panel.isVisible && edge.isVertical) ? panel.frame.maxY : nil
         panel.setFrame(PanelPlacement.frame(size: NSSize(width: w, height: h), anchor: anchor, edge: edge, screen: screen, keepTop: top),
                        display: true)
@@ -151,12 +160,16 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
         clearButton.toolTip = L("Yalnızca raftaki bağlantıları kaldırır; dosyalar yerinde kalır.",
                                 "Only forgets the shelf's references; the files stay where they are.")
         grid.emptyText = L("Raf boş — dosyaları buraya sürükle", "The shelf is empty — drag files here")
+        closeButton.toolTip = L("Kapat", "Close")
+        closeButton.setAccessibilityLabel(L("Rafı kapat", "Close Shelf"))
         shareButton.toolTip = L("Paylaş (seçilenleri ya da hepsini)", "Share (selected items or all)")
     }
 
     private func buildUI() {
         panel.delegate = self
         panel.onCancel = { [weak self] in self?.close() }
+        panel.level = .floating   // over other apps' windows, under the dock and menus
+        panel.isMovable = true
         let root = panel.installThemedBackground()
 
         trayIcon.image = NSImage(systemSymbolName: "tray.full", accessibilityDescription: nil)
@@ -183,7 +196,16 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
         shareButton.target = self
         shareButton.action = #selector(shareFromButton)
 
-        let header = NSStackView(views: [trayIcon, titles, NSView(), shareButton, clearButton])
+        closeButton.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: nil)
+        closeButton.symbolConfiguration = .init(pointSize: 15, weight: .regular)
+        closeButton.contentTintColor = .secondaryLabelColor
+        closeButton.isBordered = false
+        closeButton.imagePosition = .imageOnly
+        closeButton.target = self
+        closeButton.action = #selector(close)
+
+        let header = DragHeader(views: [closeButton, trayIcon, titles, NSView(), shareButton, clearButton])
+        header.onDrag = { [weak self] in self?.moved = true }
         header.orientation = .horizontal
         header.spacing = 8
         header.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 12)
@@ -210,12 +232,6 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
         ])
     }
 
-    private func setHold(_ on: Bool) {
-        guard on != holding else { return }
-        holding = on
-        DockManager.shared.holdOpen(on)
-    }
-
     func windowDidBecomeKey(_ notification: Notification) { grid.refreshLook() }
     func windowDidResignKey(_ notification: Notification) { grid.refreshLook() }
 
@@ -225,7 +241,6 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
         let live = entries.filter { !$0.missing }
         guard !live.isEmpty else { NSSound.beep(); return }
         live.forEach { FileOps.open($0.url) } // folders open in Finder
-        close()
     }
 
     func grid(_ grid: FileGridView, menuFor entries: [FileEntry]) -> NSMenu? {
@@ -268,7 +283,7 @@ final class ShelfController: NSObject, FileGridViewDelegate, NSWindowDelegate {
 
 // MARK: - Sharing
 
-extension ShelfController: NSSharingServicePickerDelegate {
+extension ShelfController {
     /// Selected items, or every item when nothing is selected (missing files are skipped).
     private var shareURLs: [URL] {
         let sel = grid.selectedEntries.filter { !$0.missing }
@@ -280,14 +295,12 @@ extension ShelfController: NSSharingServicePickerDelegate {
     func showSharePicker(_ urls: [URL]) {
         guard !urls.isEmpty else { NSSound.beep(); return }
         let picker = NSSharingServicePicker(items: urls)
-        picker.delegate = self
         picker.show(relativeTo: shareButton.bounds, of: shareButton, preferredEdge: .minY)
     }
 
     func sendViaAirDrop(_ urls: [URL]) {
         guard let airDrop = NSSharingService(named: .sendViaAirDrop), airDrop.canPerform(withItems: urls) else { NSSound.beep(); return }
         airDrop.perform(withItems: urls)
-        close() // the AirDrop window takes over
     }
 
     /// "Paylaş…" and "AirDrop ile gönder" for a context menu.
@@ -305,15 +318,21 @@ extension ShelfController: NSSharingServicePickerDelegate {
         airDrop.image = icon
         return [share, airDrop]
     }
-
-    func sharingServicePicker(_ picker: NSSharingServicePicker, didChoose service: NSSharingService?) {
-        if service != nil { close() }
-    }
 }
 
 extension ShelfController: FileContextMenuTarget {
     func contextOpen(_ entries: [FileEntry]) { grid(grid, activate: entries, alternate: false) }
     func contextQuickLook(_ entries: [FileEntry]) { grid.toggleQuickLook() }
     func contextTrash(_ entries: [FileEntry]) { remove(entries.map(\.url)) }
-    func contextDidOpenExternally() { close() }
+    func contextDidOpenExternally() {}
+}
+
+/// The top of the shelf: dragging it moves the window.
+private final class DragHeader: NSStackView {
+    var onDrag: (() -> Void)?
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        onDrag?()
+        window?.performDrag(with: event)
+    }
 }

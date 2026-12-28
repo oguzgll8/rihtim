@@ -70,7 +70,6 @@ final class FolderPreviewController: NSObject, FileGridViewDelegate, NSSearchFie
     /// so the grid opens on the inner side of the dock.
     func show(item: DockItem, anchor: NSRect, edge: DockEdge, screen: NSScreen) {
         monitor.bump()
-        ShelfController.shared.close()
         let wasOpen = isOpen
         rootItem = item
         self.anchor = anchor

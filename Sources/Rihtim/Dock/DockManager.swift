@@ -25,9 +25,9 @@ final class DockManager {
         UserDefaults(suiteName: "com.apple.WindowManager")?.bool(forKey: "GloballyEnabled") ?? false
     }
 
-    /// Something outside the dock (folder grid, shelf, search…) wants docks to stay put.
+    /// Something outside the dock (folder grid, search…) wants docks to stay put.
     var isHeldGlobally: Bool {
-        holdCount > 0 || FolderPreviewController.shared.isOpen || ShelfController.shared.isOpen
+        holdCount > 0 || FolderPreviewController.shared.isOpen
     }
 
     func start() {
@@ -256,7 +256,7 @@ final class DockManager {
     }
     #endif
 
-    /// Called by FolderPreview/Search/Shelf while their panel is open so the dock stays put.
+    /// Called by FolderPreview/Search while their panel is open so the dock stays put.
     func holdOpen(_ hold: Bool) {
         holdCount = max(0, holdCount + (hold ? 1 : -1))
         holdsChanged()
