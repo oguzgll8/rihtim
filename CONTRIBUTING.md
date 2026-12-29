@@ -14,10 +14,12 @@ scripts/check.sh                       # type-check, release and DEV
 DEV=1 ARCHS=arm64 scripts/build.sh     # developer build in build-dev.noindex
 ```
 
-Run a developer build with its own settings folder, so it never touches your real docks:
+Run a developer build with its own settings, Desktop and Rıhtım folders. With `RIHTIM_CONFIG_DIR` alone, dropping something from your real Desktop still moves it to your real `~/Rıhtım`:
 
 ```bash
-RIHTIM_CONFIG_DIR=/tmp/rihtim-dev build-dev.noindex/Rihtim.app/Contents/MacOS/Rihtim
+T="$PWD/build-dev.noindex/test"; mkdir -p "$T/desktop"
+RIHTIM_CONFIG_DIR="$T/config" RIHTIM_TEST_DESKTOP="$T/desktop" RIHTIM_TEST_STORE="$T/store" \
+  build-dev.noindex/Rihtim.app/Contents/MacOS/Rihtim
 ```
 
 ## Ground rules

@@ -45,7 +45,7 @@ Each release page lists the SHA-256 of the zip. If you would rather not run a do
 
 - Rıhtım does not need Screen Recording, Accessibility or Full Disk Access.
 - macOS asks for Desktop access the first time you move something from the Desktop, and for Calendar access only if you add the Calendar widget. It can ask again after an update.
-- Only two widgets use the internet, and only if you add them. **Weather** sends the city you typed and its coordinates to [Open-Meteo](https://open-meteo.com). **Web link** loads the home page of the site you added to get its icon. Both can see your IP address. Without them Rıhtım makes no network connections.
+- Only two widgets use the internet, and only if you add them. **Weather** sends the city you typed and its coordinates to [Open-Meteo](https://open-meteo.com). **Web link** loads the home page of the site you added and the icon that page points to, which can be on another server. All of these servers can see your IP address. Without them Rıhtım makes no network connections.
 
 ## Known limits
 

@@ -35,7 +35,7 @@ Mac için ücretsiz, açık kaynak ek dock. Masaüstündeki klasörlerini ekran�
 - **Ayarlarda ara (1.2):** ayar penceresinde aradığını yaz, doğrudan yerine git.
 - **Az izin:** ekran kaydı, erişilebilirlik ya da tam disk erişimi gerekmez. Masaüstünden ilk taşımada macOS bir kez Masaüstü erişimini sorar. Boştayken neredeyse hiç işlemci kullanmaz; okunmamış rozetleri açıksa, dock ekrandayken 10 saniyede bir küçük bir kontrol yapar.
 - **Korumalı:** başka bir program Rıhtım'ın içine kod sokup izinlerini kullanamaz (hardened runtime). İzinler yalnız o sürüme bağlıdır; bu yüzden macOS güncellemeden sonra izni yeniden sorabilir.
-- **Gizlilik:** hesap, reklam ve analitik yok. İnternete yalnız iki eklenti çıkar: **Hava durumu** yazdığın şehri ve onun koordinatını [Open-Meteo](https://open-meteo.com)'ya, **Web bağlantısı** simgesini almak için eklediğin sitenin ana sayfasına istek gönderir. İkisi de senin IP adresini görür. Eklemezsen Rıhtım internete hiç bağlanmaz.
+- **Gizlilik:** hesap, reklam ve analitik yok. İnternete yalnız iki eklenti çıkar: **Hava durumu** yazdığın şehri ve onun koordinatını [Open-Meteo](https://open-meteo.com)'ya, **Web bağlantısı** simgesini almak için eklediğin sitenin ana sayfasına ve o sayfanın gösterdiği simge adresine (başka bir sunucuda olabilir) istek gönderir. Bu sunucular senin IP adresini görür. Eklemezsen Rıhtım internete hiç bağlanmaz.
 - Türkçe ve İngilizce.
 
 ## Kurulum
