@@ -1,0 +1,32 @@
+name: Bug report / Hata bildirimi
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: English or Turkish is fine. Please remove private file names from screenshots. / Türkçe yazabilirsin. Ekran görüntüsünde özel dosya adı bırakma.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? / Ne oldu, ne bekliyordun?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Adımlar
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version / Uygulama sürümü
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: macOS version and Mac model / macOS sürümü ve Mac modeli
+      placeholder: macOS 15.5, MacBook Air M2
+    validations:
+      required: true
