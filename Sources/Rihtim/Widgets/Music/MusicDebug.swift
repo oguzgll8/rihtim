@@ -38,7 +38,6 @@ extension MusicWidgets {
     private static func makePane(size: NSSize, appearance: NSAppearance?) -> NSView {
         let pane = DebugBackdrop(frame: NSRect(origin: .zero, size: size))
         pane.appearance = appearance
-        let dark = appearance?.name == .darkAqua
 
         let info = NowPlayingService.shared.info
         var paused = info
