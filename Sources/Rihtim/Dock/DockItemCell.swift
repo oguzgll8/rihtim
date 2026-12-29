@@ -10,8 +10,6 @@ final class DockItemCell: NSView {
     private(set) var runningApp: NSRunningApplication?
     /// kind == .item(.widget): created once per cell, torn down when the cell goes away.
     private(set) var widget: DockWidget?
-    /// Widget label / badge / peek changed (the dock refreshes its peek panels).
-    var onWidgetChange: (() -> Void)?
     /// Bundle id of an app item / running app (badges).
     private(set) var bundleID: String?
     private(set) var metrics: DockMetrics
@@ -133,7 +131,6 @@ final class DockItemCell: NSView {
         guard widget != nil else { return }
         refreshItem()
         updateBadge()
-        onWidgetChange?()
     }
 
     /// true while the dock is on screen.

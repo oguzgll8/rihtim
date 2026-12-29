@@ -39,7 +39,6 @@ class SystemWidget: DockWidget, WidgetDetailProviding {
     var view: NSView { canvas }
     var label: String { _label }
     var badge: String? { nil }
-    var peekView: NSView? { nil }
 
     private var _label = ""
 

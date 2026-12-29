@@ -44,7 +44,6 @@ final class DockController {
     private var stickyWork: DispatchWorkItem?
     /// Pointer watcher for edges without a trigger window (see `DockGeometry.triggerUsesWatcher`).
     private var edgeWatch: [Any] = []
-    private var peeks: [UUID: DockPeekPanel] = [:]
     /// The running hide came from the auto-hide timer: the pointer coming back turns it around.
     private var reversibleHide = false
     /// While fullscreen-suppressed: re-checks when the pointer reaches this dock's edge, so a missed
@@ -105,7 +104,6 @@ final class DockController {
         cancelReveal(); cancelHide(); removeMonitors(); removeEdgeWatch(); removeFullscreenWatch(); cancelSticky()
         animGen += 1
         visibility = .hidden
-        removePeeks()
         view.teardownWidgets()
         if let id = GroupPanelController.shared.itemID, def.items.contains(where: { $0.id == id }) { GroupPanelController.shared.close() }
         panel.orderOut(nil); trigger.orderOut(nil)
@@ -155,7 +153,6 @@ final class DockController {
             if autoHideActive { reconcile() } else { reveal() }
         }
         if old.hideInFullscreen != new.hideInFullscreen || old.screenID != new.screenID { updateFullscreen() }
-        updatePeeks()
     }
 
     // MARK: Geometry
@@ -242,7 +239,6 @@ final class DockController {
         view.refreshItemStates()
         trigger.orderOut(nil)
         removeEdgeWatch()
-        removePeeks()
         view.setWidgetsActive(true)
         if from == .hidden {
             view.slider.setFrameOrigin(reduceMotion ? .zero : view.hiddenOffset())
@@ -358,7 +354,6 @@ final class DockController {
         removeMonitors()
         view.setWidgetsActive(false)
         showTriggerIfNeeded()
-        updatePeeks()
         DockManager.shared.dockVisibilityChanged()
     }
 
@@ -368,7 +363,6 @@ final class DockController {
         enterHidden()
         trigger.orderOut(nil)
         removeEdgeWatch()
-        removePeeks()
     }
 
     private func showTriggerIfNeeded() {
@@ -418,69 +412,6 @@ final class DockController {
         } else {
             cancelReveal()
         }
-    }
-
-    // MARK: Peeks
-
-    /// Widgets with a `peekView` get a small tile at the edge while this auto-hide dock is hidden.
-    func updatePeeks() {
-        let want = visibility == .hidden && autoHideActive && !suppressed && geometry != nil
-        var used = Set<UUID>()
-        if want, let s = screen {
-            for c in view.cells {
-                guard let id = c.itemID, let w = c.widget, let pv = w.peekView else { continue }
-                used.insert(id)
-                let r = view.iconRectOnScreen(c)
-                let along = def.edge.isVertical ? r.midY : r.midX
-                let frame = DockPeekPanel.frame(edge: def.edge, screen: s, along: along)
-                let p: DockPeekPanel
-                if let existing = peeks[id] { p = existing } else {
-                    p = DockPeekPanel()
-                    p.host.onClick = { [weak self] in self?.peekClicked(id) }
-                    p.host.onHover = { [weak self] inside in self?.peekHovered(id, inside) }
-                    peeks[id] = p
-                }
-                p.host.setContent(pv)
-                p.appearance = Theme.appearance(for: def.style)
-                p.host.setStyle(def.style)
-                if p.frame != frame { p.setFrame(frame, display: false) }
-                if !p.isVisible {
-                    p.alphaValue = 0
-                    p.orderFrontRegardless()
-                    NSAnimationContext.runAnimationGroup { ctx in
-                        ctx.duration = 0.22 * motionFactor
-                        p.animator().alphaValue = 1
-                    }
-                }
-            }
-        }
-        for (id, p) in peeks where !used.contains(id) {
-            p.orderOut(nil)
-            p.host.releaseContent()
-            peeks[id] = nil
-        }
-    }
-
-    private func removePeeks() {
-        for p in peeks.values { p.orderOut(nil); p.host.releaseContent() }
-        if !peeks.isEmpty { DockHoverBubble.shared.hide() }
-        peeks.removeAll()
-    }
-
-    private func peekClicked(_ id: UUID) {
-        guard let p = peeks[id], let c = view.cell(for: id), let w = c.widget, let s = screen else { return }
-        DockHoverBubble.shared.hide()
-        w.click(anchor: p.frame, edge: def.edge, screen: s)
-    }
-
-    private func peekHovered(_ id: UUID, _ inside: Bool) {
-        guard inside, let p = peeks[id], let c = view.cell(for: id) else { DockHoverBubble.shared.hide(); return }
-        DockHoverBubble.shared.show(c.displayName, anchor: p.frame, edge: def.edge, appearance: Theme.appearance)
-    }
-
-    /// A widget's label / badge / peek view changed.
-    func widgetChanged() {
-        if visibility == .hidden { updatePeeks() }
     }
 
     /// NSWorkspace launch / quit / activation: running dots and the open-apps section.
@@ -735,7 +666,7 @@ final class DockController {
             "suppressed=\(suppressed) autoHide=\(autoHideActive) sticky=\(sticky) holds=\(localHolds) panel=\(NSStringFromRect(f)) " +
             "slider=\(NSStringFromPoint(o)) trigger=\(NSStringFromRect(trigger.frame)) hot=\(geometry.map { NSStringFromRect($0.hotZone) } ?? "-") " +
             "monitors=\(monitors.count) edgeWatch=\(edgeWatch.count) watcherMode=\(geometry?.triggerUsesWatcher ?? false) " +
-            "peeks=\(peeks.values.map { NSStringFromRect($0.frame) }) stickyTimer=\(stickyWork != nil) " +
+            "stickyTimer=\(stickyWork != nil) " +
             "overflow=\(geometry?.overflow ?? false) cells=\(view.cells.count)"
     }
     #endif

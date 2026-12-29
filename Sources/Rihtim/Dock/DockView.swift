@@ -201,7 +201,6 @@ final class DockView: NSView, NSDraggingSource {
                 next.append(c)
             } else {
                 let c = DockItemCell(kind: .item(item.kind), item: item, metrics: metrics)
-                c.onWidgetChange = { [weak self] in self?.controller?.widgetChanged() }
                 c.setWidgetActive(widgetsActive)
                 next.append(c)
             }

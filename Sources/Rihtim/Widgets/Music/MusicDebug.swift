@@ -1,8 +1,8 @@
 #if DEV
 import AppKit
 
-/// `--music-test` (isolated runs): a window with the music cell at 40/52/72, the peek view in its
-/// three shapes and the player content, in light and dark. Controls are always dry-run here.
+/// `--music-test` (isolated runs): a window with the music cell at 40/52/72, and the player
+/// content, in light and dark. Controls are always dry-run here.
 /// RIHTIM_MUSIC_FIXTURE=<json> feeds a fixed song; RIHTIM_MUSIC_SELFTEST=1 also fires every control
 /// once (logged, never sent) and prints the result to stderr.
 extension MusicWidgets {
@@ -67,22 +67,6 @@ extension MusicWidgets {
             y -= 14 + 72 + 22 + 18
         }
 
-        // Peek views (only shown while playing): square / tall (left & right edge) / wide (top & bottom).
-        caption(L("Kenar önizlemesi", "Edge peek"), at: NSPoint(x: 20, y: y))
-        var x: CGFloat = 20
-        for s in [NSSize(width: 30, height: 30), NSSize(width: 30, height: 56), NSSize(width: 56, height: 30)] {
-            let strip = NSView(frame: NSRect(x: x, y: y - 14 - 64, width: s.width + 12, height: 64))
-            strip.wantsLayer = true
-            strip.layer?.cornerRadius = 9
-            strip.layer?.backgroundColor = (dark ? NSColor(white: 0.12, alpha: 0.7) : NSColor(white: 1, alpha: 0.55)).cgColor
-            let peek = MusicPeekView(frame: NSRect(x: 6, y: (64 - s.height) / 2, width: s.width, height: s.height))
-            peek.autoresizingMask = []
-            strip.addSubview(peek)
-            peek.show(info)
-            pane.addSubview(strip)
-            x += s.width + 12 + 10
-        }
-
         // Player content.
         let model = MusicPlayerModel()
         model.attach()
@@ -118,7 +102,7 @@ extension MusicWidgets {
         for item in w.menuItems() {
             log("menu '\(item.title)' enabled=\(item.isEnabled)")
         }
-        log("label='\(w.label)' peek=\(w.peekView != nil)")
+        log("label='\(w.label)'")
         w.teardown()
         log("done")
     }

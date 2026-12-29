@@ -16,12 +16,8 @@ protocol DockWidget: AnyObject {
     func click(anchor: NSRect, edge: DockEdge, screen: NSScreen)
     /// Extra context-menu entries (shown above the dock's own entries).
     func menuItems() -> [NSMenuItem]
-    /// true while the dock is on screen. Pause timers/streams when false (battery). Music keeps
-    /// listening while inactive only if it provides `peekView`.
+    /// true while the dock is on screen. Pause timers/streams when false (battery).
     func setActive(_ active: Bool)
-    /// Small view (≈ 30×30 pt for a vertical dock) shown at the screen edge while the dock is
-    /// hidden, e.g. album art + moving bars. nil = nothing. Read again after `onChange`.
-    var peekView: NSView? { get }
     /// Called when the item's options were edited in Settings.
     func update(spec: WidgetSpec)
     /// Stop everything (item removed / dock rebuilt).
@@ -30,7 +26,6 @@ protocol DockWidget: AnyObject {
 
 extension DockWidget {
     var badge: String? { nil }
-    var peekView: NSView? { nil }
     func menuItems() -> [NSMenuItem] { [] }
     func update(spec: WidgetSpec) {}
 }

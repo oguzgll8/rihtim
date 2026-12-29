@@ -24,7 +24,7 @@ Mac için ücretsiz, açık kaynak ek dock. Masaüstündeki klasörlerini ekran�
 - **Profiller (1.2):** “İş” ve “Ev” gibi ayrı dock takımları oluştur; menü çubuğundan, Ayarlar › Profiller'den ya da seçtiğin kısayolla aralarında geç.
 - **Klavyeyle kullan (1.2):** dock'u ⌥⌘D ile açınca ok tuşlarıyla gez, harfle ada atla, ↩ ile aç, ⌫ ile kaldır, ⌘Z ile geri al, Esc ile kapat.
 - **Eklentiler (1.1):** Ayarlar › Eklentiler'den dock'a ekle:
-  - **Müzik:** Spotify, Müzik ya da tarayıcıda çalan şarkının kapağı; tıkla, büyük çalar açılsın (oynat/durdur, ileri/geri, ilerleme). Dock saklıyken kenarda küçük kapak görünür.
+  - **Müzik:** Spotify, Müzik ya da tarayıcıda çalan şarkının kapağı; tıkla, büyük çalar açılsın (oynat/durdur, ileri/geri, ilerleme).
   - **Saat, Tarih, Takvim** (sıradaki etkinlik + Zoom/Meet "Katıl"; Takvim izni bir kez, yalnız sen istersen), **Hava durumu** (yazdığın şehir, konum izni yok), **Pil, İşlemci, Bellek**, **Pomodoro**, **Web bağlantısı** (sitenin simgesiyle).
 - **Açık uygulamalar:** dock'ta çalışan uygulamalar canlı listelenir; sağ tıkla gizle/çık. Açık uygulamaların altında nokta, destekleyen uygulamalarda okunmamış rozeti (deneysel).
 - **Uygulama grubu:** birkaç uygulamayı tek simgede topla.

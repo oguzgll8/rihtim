@@ -10,13 +10,11 @@ enum MusicWidgets {
 
 /// Dock cell for the now-playing widget.
 ///
-/// Listening: the service runs while the widget is active, and also while it is inactive because
-/// it offers a `peekView` (the dock shows it at the edge while hidden, so it must learn when music
-/// starts). The adapter stream is event-driven, so this costs no CPU while nothing changes.
+/// Listening: the service also runs while the dock is hidden, so the song is right the moment it
+/// opens. The adapter stream is event-driven, so this costs no CPU while nothing changes.
 /// Animations run only while playing and on screen; the player's clock only while it is open.
 final class MusicWidget: DockWidget {
     private let cell = MusicCellView(frame: NSRect(x: 0, y: 0, width: 52, height: 52))
-    private let peek = MusicPeekView(frame: NSRect(x: 0, y: 0, width: 30, height: 30))
     private var observer: UUID?
     private var holding = false
     private var lastPlaying: Bool?
@@ -48,9 +46,6 @@ final class MusicWidget: DockWidget {
         }
         return i.title
     }
-
-    /// Only while something plays (a paused song shouldn't sit at the screen edge).
-    var peekView: NSView? { service.info?.playing == true ? peek : nil }
 
     func click(anchor: NSRect, edge: DockEdge, screen: NSScreen) {
         MusicPlayerController.shared.toggle(anchor: anchor, edge: edge, screen: screen)
@@ -104,7 +99,6 @@ final class MusicWidget: DockWidget {
     private func refresh() {
         let info = service.info
         cell.show(info)
-        peek.show(info)
         let l = label, playing = info?.playing
         if l != lastLabel || playing != lastPlaying {
             lastLabel = l

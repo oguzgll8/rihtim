@@ -12,8 +12,8 @@ cd "$ROOT"
 PINNED_SDK="/Library/Developer/CommandLineTools/SDKs/MacOSX15.5.sdk"
 if [[ -z "${SDKROOT:-}" && -d "$PINNED_SDK" ]]; then export SDKROOT="$PINNED_SDK"; fi
 
-VERSION="1.2.1"
-BUILD_NUMBER="11"
+VERSION="1.2.2"
+BUILD_NUMBER="12"
 FLAGS=(-O)
 DEFAULT_OUT="build.noindex"   # .noindex: Spotlight/Launchpad skip dev builds
 if [[ "${DEV:-}" == 1 ]]; then FLAGS+=(-D DEV); DEFAULT_OUT="build-dev.noindex"; fi
@@ -76,15 +76,15 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSDesktopFolderUsageDescription</key>
-    <string>Rıhtım, masaüstündeki klasörleri dock'ta göstermek için masaüstüne erişir. Dosyalar bu Mac'ten çıkmaz.</string>
+    <string>Rıhtım, masaüstündeki klasörleri dock'ta göstermek için masaüstüne erişir. Dosyalar bu Mac'ten çıkmaz. / Rıhtım opens the Desktop to show its folders in the dock. Files never leave this Mac.</string>
     <key>NSDocumentsFolderUsageDescription</key>
-    <string>Rıhtım, dock'a eklediğin Belgeler klasörlerini göstermek için erişir. Dosyalar bu Mac'ten çıkmaz.</string>
+    <string>Rıhtım, dock'a eklediğin Belgeler klasörlerini göstermek için erişir. Dosyalar bu Mac'ten çıkmaz. / Rıhtım opens the Documents folders you added to the dock. Files never leave this Mac.</string>
     <key>NSDownloadsFolderUsageDescription</key>
-    <string>Rıhtım, dock'a eklediğin İndirilenler klasörünü göstermek için erişir. Dosyalar bu Mac'ten çıkmaz.</string>
+    <string>Rıhtım, dock'a eklediğin İndirilenler klasörünü göstermek için erişir. Dosyalar bu Mac'ten çıkmaz. / Rıhtım opens the Downloads folder you added to the dock. Files never leave this Mac.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Rıhtım, Takvim eklentisinde sıradaki etkinliğini göstermek için takvimini okur. Hiçbir şey değiştirmez, bilgiler bu Mac'ten çıkmaz.</string>
+    <string>Rıhtım, Takvim eklentisinde sıradaki etkinliğini göstermek için takvimini okur. Hiçbir şey değiştirmez, bilgiler bu Mac'ten çıkmaz. / Rıhtım reads your calendar to show your next event in the Calendar widget. It changes nothing, and nothing leaves this Mac.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>Rıhtım, Takvim eklentisinde sıradaki etkinliğini göstermek için takvimini okur. Hiçbir şey değiştirmez, bilgiler bu Mac'ten çıkmaz.</string>
+    <string>Rıhtım, Takvim eklentisinde sıradaki etkinliğini göstermek için takvimini okur. Hiçbir şey değiştirmez, bilgiler bu Mac'ten çıkmaz. / Rıhtım reads your calendar to show your next event in the Calendar widget. It changes nothing, and nothing leaves this Mac.</string>
     <key>NSHumanReadableCopyright</key>
     <string>Rıhtım · MIT</string>
 </dict>
