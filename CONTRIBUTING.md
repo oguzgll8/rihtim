@@ -2,24 +2,24 @@
 
 Issues and pull requests are welcome, in English or Turkish. (Türkçe yazabilirsin.)
 
-- **Bugs:** open an issue with your macOS version, Mac model, Rıhtım version and the steps that cause it.
+- **Bugs:** open an issue with your macOS version, Mac model, Sidepier version and the steps that cause it.
 - **Larger changes:** open an issue first, so we can agree on the approach before you write code.
 
 ## Working on the code
 
-You need macOS 14 or later and the Command Line Tools (`xcode-select --install`). There is no Xcode project.
+You need macOS 14 or later and the Command Line Tools (`xcode-select --install`). There is no Xcode project. The app used to be called Rıhtım, so the bundle id, the settings folder and the `RIHTIM_*` test variables still carry that name.
 
 ```bash
 scripts/check.sh                       # type-check, release and DEV
 DEV=1 ARCHS=arm64 scripts/build.sh     # developer build in build-dev.noindex
 ```
 
-Run a developer build with its own settings, Desktop and Rıhtım folders. With `RIHTIM_CONFIG_DIR` alone, dropping something from your real Desktop still moves it to your real `~/Rıhtım`:
+Run a developer build with its own settings, Desktop and Sidepier folders. With `RIHTIM_CONFIG_DIR` alone, dropping something from your real Desktop still moves it to your real `~/Sidepier`:
 
 ```bash
 T="$PWD/build-dev.noindex/test"; mkdir -p "$T/desktop"
 RIHTIM_CONFIG_DIR="$T/config" RIHTIM_TEST_DESKTOP="$T/desktop" RIHTIM_TEST_STORE="$T/store" \
-  build-dev.noindex/Rihtim.app/Contents/MacOS/Rihtim
+  build-dev.noindex/Sidepier.app/Contents/MacOS/Sidepier
 ```
 
 ## Ground rules

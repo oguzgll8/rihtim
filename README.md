@@ -1,18 +1,18 @@
-# Rıhtım
+# Sidepier
 
 **A free, open-source extra dock for Mac.** Put your folders, files, apps and live widgets on any edge of the screen. The dock slides in when the pointer touches the edge and hides when it leaves. No account, no ads, no analytics.
 
 [Türkçe](README.tr.md) · [Download](../../releases/latest)
 
-![Rıhtım with a folder dock on the left, apps on top and widgets on the right](docs/hero-en.jpg)
+![Sidepier with a folder dock on the left, apps on top and widgets on the right](docs/hero-en.jpg)
 
 ![Docks sliding in, a folder opening and the music player](docs/demo.webp)
 
-*Rıhtım* means "quay" in Turkish: the place where things dock.
+Sidepier used to be called *Rıhtım*. The settings of the old app carry over: quit it, delete it and put Sidepier in its place. If it opened at login, switch that on again. If you already have a **Rıhtım** folder in your home folder, Sidepier keeps using it.
 
 ## What it does
 
-- **Cleans up your Desktop.** Drag Desktop folders and files onto the dock. They move to a **Rıhtım** folder in your home folder, and *Put back on Desktop* brings them back. You can turn the moving off. Rıhtım never deletes anything on its own.
+- **Cleans up your Desktop.** Drag Desktop folders and files onto the dock. They move to a **Sidepier** folder in your home folder, and *Put back on Desktop* brings them back. You can turn the moving off. Sidepier never deletes anything on its own.
 - **Opens folders in place.** Click a folder to see its contents with real icons and previews. Search in it, go into subfolders, press Space for Quick Look, drag files in and out.
 - **Uses any edge, or all four.** Left, right, top and bottom docks can be on at the same time.
 - **Finds files.** ⌥⌘F searches all the folders in your docks as you type.
@@ -34,18 +34,18 @@ The app is in English and Turkish.
 
 Requires macOS 14 or later. Runs on Apple Silicon and Intel.
 
-1. Download `Rihtim-….zip` from [Releases](../../releases/latest), open it and drag **Rihtim** to **Applications**.
+1. Download `Sidepier-….zip` from [Releases](../../releases/latest), open it and drag **Sidepier** to **Applications**.
 2. Open the app. macOS will refuse the first time, because the app is not registered with Apple's paid developer program. Click **Done**.
-3. Go to **System Settings › Privacy & Security**, find Rıhtım near the bottom and click **Open Anyway**. You do this once per version. On macOS 14, right-click the app and choose **Open** instead.
+3. Go to **System Settings › Privacy & Security**, find Sidepier near the bottom and click **Open Anyway**. You do this once per version. On macOS 14, right-click the app and choose **Open** instead.
 4. Drag a folder to the left edge of the screen. The dock opens and takes it.
 
 Each release page lists the SHA-256 of the zip. If you would rather not run a downloaded build, [build it yourself](#build-from-source).
 
 ## Permissions and privacy
 
-- Rıhtım does not need Screen Recording, Accessibility or Full Disk Access.
+- Sidepier does not need Screen Recording, Accessibility or Full Disk Access.
 - macOS asks for Desktop access the first time you move something from the Desktop, and for Calendar access only if you add the Calendar widget. It can ask again after an update.
-- Only two widgets use the internet, and only if you add them. **Weather** sends the city you typed and its coordinates to [Open-Meteo](https://open-meteo.com). **Web link** loads the home page of the site you added and the icon that page points to, which can be on another server. All of these servers can see your IP address. Without them Rıhtım makes no network connections.
+- Only two widgets use the internet, and only if you add them. **Weather** sends the city you typed and its coordinates to [Open-Meteo](https://open-meteo.com). **Web link** loads the home page of the site you added and the icon that page points to, which can be on another server. All of these servers can see your IP address. Without them Sidepier makes no network connections.
 
 ## Known limits
 
@@ -58,9 +58,9 @@ Each release page lists the SHA-256 of the zip. If you would rather not run a do
 You need the Command Line Tools, not Xcode.
 
 ```bash
-scripts/build.sh      # build.noindex/Rihtim.app
+scripts/build.sh      # build.noindex/Sidepier.app
 scripts/install.sh    # builds, copies to ~/Applications and opens it
-scripts/package.sh    # dist/Rihtim-<version>.zip
+scripts/package.sh    # dist/Sidepier-<version>.zip
 ```
 
 Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md). Found a security problem? See [SECURITY.md](SECURITY.md).

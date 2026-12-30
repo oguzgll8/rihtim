@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rıhtım — release build → $OUT/Rihtim.app (default build/, ad-hoc signed).
+# Sidepier — release build → $OUT/Sidepier.app (default build/, ad-hoc signed).
 # OUT=build-B scripts/build.sh  → separate output dir (parallel work).
 # ARCHS="arm64" scripts/build.sh → faster single-arch dev build.
 # DEV=1 scripts/build.sh → with self-tests and debug hooks, in build-dev.noindex (never ship it).
@@ -12,33 +12,33 @@ cd "$ROOT"
 PINNED_SDK="/Library/Developer/CommandLineTools/SDKs/MacOSX15.5.sdk"
 if [[ -z "${SDKROOT:-}" && -d "$PINNED_SDK" ]]; then export SDKROOT="$PINNED_SDK"; fi
 
-VERSION="1.2.2"
-BUILD_NUMBER="12"
+VERSION="1.3"
+BUILD_NUMBER="13"
 FLAGS=(-O)
 DEFAULT_OUT="build.noindex"   # .noindex: Spotlight/Launchpad skip dev builds
 if [[ "${DEV:-}" == 1 ]]; then FLAGS+=(-D DEV); DEFAULT_OUT="build-dev.noindex"; fi
 OUT="$ROOT/${OUT:-$DEFAULT_OUT}"
 ARCHS="${ARCHS:-arm64 x86_64}"
-APP="$OUT/Rihtim.app"
+APP="$OUT/Sidepier.app"
 
 mkdir -p "$OUT"
 SOURCES=()
-while IFS= read -r f; do SOURCES+=("$f"); done < <(find "$ROOT/Sources/Rihtim" -name '*.swift' | sort)
+while IFS= read -r f; do SOURCES+=("$f"); done < <(find "$ROOT/Sources/Sidepier" -name '*.swift' | sort)
 BINS=()
 for arch in $ARCHS; do
     echo "▸ swiftc ($arch)"
-    swiftc "${FLAGS[@]}" -swift-version 5 -module-name Rihtim -target "$arch-apple-macos14.0" \
-        "${SOURCES[@]}" -o "$OUT/Rihtim-$arch"
-    BINS+=("$OUT/Rihtim-$arch")
+    swiftc "${FLAGS[@]}" -swift-version 5 -module-name Sidepier -target "$arch-apple-macos14.0" \
+        "${SOURCES[@]}" -o "$OUT/Sidepier-$arch"
+    BINS+=("$OUT/Sidepier-$arch")
 done
-BIN="$OUT/Rihtim"
+BIN="$OUT/Sidepier"
 lipo -create "${BINS[@]}" -output "$BIN"
 rm -f "${BINS[@]}"
 
 echo "▸ Paket: $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/Rihtim"
+cp "$BIN" "$APP/Contents/MacOS/Sidepier"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -46,13 +46,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key>
-    <string>com.rihtim.app</string>
+    <string>com.rihtim.app</string> <!-- the app's old name; changing it would lose settings and permissions -->
     <key>CFBundleName</key>
-    <string>Rihtim</string>
+    <string>Sidepier</string>
     <key>CFBundleDisplayName</key>
-    <string>Rıhtım</string>
+    <string>Sidepier</string>
     <key>CFBundleExecutable</key>
-    <string>Rihtim</string>
+    <string>Sidepier</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleIconFile</key>
@@ -76,17 +76,17 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSDesktopFolderUsageDescription</key>
-    <string>Rıhtım, masaüstündeki klasörleri dock'ta göstermek için masaüstüne erişir. Dosyalar bu Mac'ten çıkmaz. / Rıhtım opens the Desktop to show its folders in the dock. Files never leave this Mac.</string>
+    <string>Sidepier, masaüstündeki klasörleri dock'ta göstermek için masaüstüne erişir. Dosyalar bu Mac'ten çıkmaz. / Sidepier opens the Desktop to show its folders in the dock. Files never leave this Mac.</string>
     <key>NSDocumentsFolderUsageDescription</key>
-    <string>Rıhtım, dock'a eklediğin Belgeler klasörlerini göstermek için erişir. Dosyalar bu Mac'ten çıkmaz. / Rıhtım opens the Documents folders you added to the dock. Files never leave this Mac.</string>
+    <string>Sidepier, dock'a eklediğin Belgeler klasörlerini göstermek için erişir. Dosyalar bu Mac'ten çıkmaz. / Sidepier opens the Documents folders you added to the dock. Files never leave this Mac.</string>
     <key>NSDownloadsFolderUsageDescription</key>
-    <string>Rıhtım, dock'a eklediğin İndirilenler klasörünü göstermek için erişir. Dosyalar bu Mac'ten çıkmaz. / Rıhtım opens the Downloads folder you added to the dock. Files never leave this Mac.</string>
+    <string>Sidepier, dock'a eklediğin İndirilenler klasörünü göstermek için erişir. Dosyalar bu Mac'ten çıkmaz. / Sidepier opens the Downloads folder you added to the dock. Files never leave this Mac.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Rıhtım, Takvim eklentisinde sıradaki etkinliğini göstermek için takvimini okur. Hiçbir şey değiştirmez, bilgiler bu Mac'ten çıkmaz. / Rıhtım reads your calendar to show your next event in the Calendar widget. It changes nothing, and nothing leaves this Mac.</string>
+    <string>Sidepier, Takvim eklentisinde sıradaki etkinliğini göstermek için takvimini okur. Hiçbir şey değiştirmez, bilgiler bu Mac'ten çıkmaz. / Sidepier reads your calendar to show your next event in the Calendar widget. It changes nothing, and nothing leaves this Mac.</string>
     <key>NSCalendarsUsageDescription</key>
-    <string>Rıhtım, Takvim eklentisinde sıradaki etkinliğini göstermek için takvimini okur. Hiçbir şey değiştirmez, bilgiler bu Mac'ten çıkmaz. / Rıhtım reads your calendar to show your next event in the Calendar widget. It changes nothing, and nothing leaves this Mac.</string>
+    <string>Sidepier, Takvim eklentisinde sıradaki etkinliğini göstermek için takvimini okur. Hiçbir şey değiştirmez, bilgiler bu Mac'ten çıkmaz. / Sidepier reads your calendar to show your next event in the Calendar widget. It changes nothing, and nothing leaves this Mac.</string>
     <key>NSHumanReadableCopyright</key>
-    <string>Rıhtım · MIT</string>
+    <string>Sidepier · MIT</string>
 </dict>
 </plist>
 PLIST
